@@ -7,6 +7,7 @@
     "test": "node --test backend/test.js"
   },
   "dependencies": {
+    "@aws-sdk/client-cloudfront": "^3.1183.0",
     "@aws-sdk/client-dynamodb": "^3.700.0"
   }
 }

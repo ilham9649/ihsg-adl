@@ -12,6 +12,7 @@ import { computeMovers, moversHistoryStart, BASELINE_FLOATS, aggregateMovers, ag
 import { foreignSpan } from './scrapers/bandarmology.js';
 import { createLedger, ledgerSpan, rankLedger, ledgerMoves } from './scrapers/ledger.js';
 import { buildFloatSnapshot } from './scrapers/freefloat.js';
+import { invalidateApiCache, CACHE_DAY, CACHE_SHORT } from './lib/cdn.js';
 import { getAllData, batchPutData, deleteDates, putValuation, getValuation, putSentiment, getAllSentiment, putMa200wDaily, getAllMa200wDaily, putMa200wSnapshot, getMa200wSnapshot, putMovers, getMovers, putMoversMonths, getMoversDays, putFloatSnapshot, getFloatSnapshots, getSectors, putSectors, putLedger, getLedger, getTopDay, getBandarmology, getBandarmologyStock, getForeignDays, acquireRefreshLock, releaseRefreshLock, acquireValuationLock, releaseValuationLock, acquireSentimentCooldown, releaseSentimentCooldown } from './lib/db.js';
 
 const BASE_HEADERS = {
@@ -21,15 +22,18 @@ const BASE_HEADERS = {
   'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
 };
 
-// GET endpoints return aggregate data that changes once a day, so they may be
-// cached briefly by CloudFront and the browser. Mutations (refresh) stay
-// uncached — they must never be served from a CDN edge.
+// GET endpoints return data that changes only when a job writes it, so a
+// successful answer stays at the CloudFront edge for a day and the job clears
+// the cache when it is done (lib/cdn.js). "Nothing on record" answers
+// (`success: false`) stay short: that date may be written within the hour.
+// Mutations (refresh) stay uncached — they must never be served from an edge.
 function response(status, body, { cacheable = false } = {}) {
+  const cache = !cacheable ? 'no-store' : body?.success === false ? CACHE_SHORT : CACHE_DAY;
   return {
     statusCode: status,
     headers: {
       ...BASE_HEADERS,
-      'Cache-Control': cacheable ? 'public, max-age=300' : 'no-store',
+      'Cache-Control': cache,
     },
     body: JSON.stringify(body),
   };
@@ -249,6 +253,7 @@ async function refreshData() {
       console.error('Session ledger failed:', err);
     }
 
+    await invalidateApiCache('breadth refresh');
     console.log(`Refresh complete: ${successCount} OK, ${failCount} failed, ${series.length} days stored, ${ma200wRows.length} with a 200w MA, ${moverDays} days of movers from ${moverInputs.length} tickers, ${topDays} sessions in the ledger`);
 
     return {
@@ -294,6 +299,7 @@ async function refreshValuations() {
     }
 
     await putValuation(rows, tickers.length);
+    await invalidateApiCache('valuation refresh');
     console.log(`Valuation complete: ${rows.length} valued, ${failed} without usable fundamentals`);
 
     return {
@@ -359,6 +365,7 @@ async function refreshSentiment() {
   await putSentiment({ date, ...result, headlineCount: headlines.length });
   console.log(`Sentiment complete: ${date} score=${result.score} method=${result.method} events=${result.events.length} (${headlines.length} headlines)`);
 
+  await invalidateApiCache('sentiment refresh');
   return {
     success: true,
     message: 'Refreshed sentiment',

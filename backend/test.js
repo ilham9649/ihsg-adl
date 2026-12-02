@@ -1380,3 +1380,23 @@ describe('foreign flow — stored per session, added up over any span', () => {
     strictEqual(foreignSpan(all, '2026-03-01', '2026-03-31'), null);
   });
 });
+
+// ── CDN cache (lib/cdn.js) ──
+import { invalidateApiCache, CACHE_DAY, CACHE_SHORT } from './lib/cdn.js';
+
+describe('CDN cache', () => {
+  test('without a distribution id, clearing is a logged no-op that never throws', async () => {
+    const saved = process.env.CLOUDFRONT_DISTRIBUTION_ID;
+    delete process.env.CLOUDFRONT_DISTRIBUTION_ID;
+    try {
+      strictEqual(await invalidateApiCache('test'), false);
+    } finally {
+      if (saved !== undefined) process.env.CLOUDFRONT_DISTRIBUTION_ID = saved;
+    }
+  });
+
+  test('a day at the edge, a minute in the browser; empty answers stay short', () => {
+    ok(CACHE_DAY.includes('s-maxage=86400') && CACHE_DAY.includes('max-age=60'));
+    ok(!CACHE_SHORT.includes('s-maxage') && CACHE_SHORT.includes('max-age=300'));
+  });
+});
