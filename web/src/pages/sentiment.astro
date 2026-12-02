@@ -3,15 +3,15 @@ import Base from '../layouts/Base.astro';
 import Figure from '../components/Figure.astro';
 ---
 <Base title="Sentiment" current="sentiment"
-  description="A daily, market-wide sentiment reading for the Jakarta market, scored by a language model from Indonesian financial news headlines.">
+  description="A daily reading of what Indonesian financial news means for the Jakarta market, with the market's own move set aside, scored by a language model.">
 
   <div class="wrap">
     <header class="page-head">
       <div class="kicker">Sentiment · <span id="reading-count">—</span> days read</div>
-      <h1>What the headlines are saying</h1>
-      <p class="dek">Each evening a language model reads the day's headlines from three Indonesian financial news feeds
-        and files one number, from −100 (panic) to +100 (euphoria). A first impression of the news, not a measurement
-        of the market.</p>
+      <h1>What the news means for the market</h1>
+      <p class="dek">Each evening a language model reads the day's stories from three Indonesian financial news feeds,
+        groups them into events, sets aside the ones that only report what the market already did, and files one
+        number for what the rest imply, from −100 to +100. One reader's judgement of the news, not a forecast.</p>
     </header>
 
     <div class="notice" id="stale-notice" hidden role="alert"></div>
@@ -30,20 +30,28 @@ import Figure from '../components/Figure.astro';
         <div class="tile" style="border-bottom:0">
           <div class="tile-label">The day in one line</div>
           <p class="hero-verdict" id="sentiment-summary" style="margin:10px 0 0; font-style:normal; font-weight:400; font-size:1.3rem; line-height:1.4">Reading the headlines…</p>
+          <div class="sentiment-events" hidden>
+            <div class="tile-label">What moved the reading</div>
+            <ol id="sentiment-events"></ol>
+          </div>
         </div>
       </div>
     </section>
 
     <Figure no="Fig. I" title="The reading over time" chart="sentiment" size="tall"
-      dek="A 7-day trailing average — one read a day is noisy, so the average carries the trend. The faint dots are each day's raw score.">
+      dek="A 7-day trailing average — one read a day is noisy, so the average carries the trend. The faint dots are each day's raw score; before early December 2026 the score measured something else (see below).">
       <Fragment slot="legend">
         <span class="legend-key"><span class="sw" style="background:#2f6b4f"></span>7-day average</span>
         <span class="legend-key"><span class="sw" style="background:rgba(26,23,20,.3)"></span>Daily score</span>
       </Fragment>
       <Fragment slot="how">
-        <p>Green above the neutral line, red below. The live feeds only expose a rolling window, so the first three
-          months were filled in after the fact from search-engine results; from then on the line lengthens by one
-          point a day.</p>
+        <p>Green above the neutral line, red below. <b>Until early December 2026 the score read the mood of the headlines</b>,
+          which mostly report the day's own move: over 77 days it tracked the same day's IHSG return at a correlation of
+          0.81, and the next day's at 0.11. It repeated the price chart. Since then the market's own move, fund
+          flows and stock tips are set aside and the score reads what the remaining news implies. The two answer
+          different questions, so the average starts again at the change and the earlier readings stay as dots only.</p>
+        <p>The live feeds only expose a rolling window, so the first three months were filled in after the fact from
+          search-engine results.</p>
       </Fragment>
     </Figure>
 
@@ -54,14 +62,19 @@ import Figure from '../components/Figure.astro';
       </div>
       <dl class="method">
         <div><dt>Source</dt><dd>Three feeds — CNBC Indonesia's market section, Kontan's investasi feed and Detik Finance —
-          each a mix of market news and unrelated stories. The model weighs market-wide news over sector news over a
-          single company's, and ignores what isn't market-relevant.</dd></div>
+          each a mix of market news and unrelated stories: a headline and the publisher's one-line summary per story,
+          not the article itself. The whole day goes in, typically a hundred-odd stories.</dd></div>
+        <div><dt>Reading</dt><dd>Stories about one development (a resignation, its profiles, the reactions) count as one
+          event. Index moves, foreign flows, top movers and stock tips are set aside: they report the market, not news
+          about it. What is left is judged on its consequences rather than its tone — an official leaving under
+          investigation can be good for the market — market-wide over a sector over a single company.</dd></div>
         <div><dt>Judge</dt><dd>One call to a language model per day, not an ensemble and not a re-read for consistency.
           Treat the number as one reader's first impression, not a poll.</dd></div>
         <div><dt>Window</dt><dd>Whatever the three feeds published that trading day, in Jakarta time — typically several
           dozen headlines.</dd></div>
         <div><dt>Limits</dt><dd>The same headlines read twice, or by a different model, would not always file the same
-          number. Not advice, and not a signal.</dd></div>
+          number, and a one-line summary can miss what the article says. Whether the reading leads the market has
+          not been tested yet; it needs months of history first. Not advice.</dd></div>
       </dl>
     </section>
   </div>

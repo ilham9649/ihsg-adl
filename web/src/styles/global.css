@@ -484,3 +484,11 @@ button, input, select { font: inherit; color: inherit; }
 .movers-cols.neutral .mv-code { color: var(--ink) !important; }
 /* An index level has more digits than a percentage: a size that fits its column. */
 .hero-figure.index { font-size: clamp(2.4rem, 4.6vw, 3.6rem); letter-spacing: -.03em; }
+
+/* Sentiment: the events behind the latest reading */
+.sentiment-events { margin-top: 22px; }
+.sentiment-events ol { list-style: none; margin: 10px 0 0; padding: 0; }
+.sentiment-events li { display: grid; grid-template-columns: 3.2em 1fr; gap: 12px; padding: 9px 0; border-top: 1px solid var(--rule-soft); }
+.sentiment-events .event-impact { font-weight: 600; font-size: .95rem; text-align: right; }
+.sentiment-events .event-name { font: 500 1rem/1.35 var(--text); }
+.sentiment-events .event-why { margin-top: 2px; font: .9rem/1.4 var(--text); color: var(--ink-soft); }
