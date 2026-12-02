@@ -357,7 +357,7 @@ async function refreshSentiment() {
 
   const date = wibDateString();
   await putSentiment({ date, ...result, headlineCount: headlines.length });
-  console.log(`Sentiment complete: ${date} score=${result.score} (${headlines.length} headlines)`);
+  console.log(`Sentiment complete: ${date} score=${result.score} method=${result.method} events=${result.events.length} (${headlines.length} headlines)`);
 
   return {
     success: true,
@@ -365,6 +365,8 @@ async function refreshSentiment() {
     date,
     score: result.score,
     label: result.label,
+    method: result.method,
+    events: result.events,
     headlineCount: headlines.length,
   };
 }

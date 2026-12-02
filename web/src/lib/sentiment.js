@@ -13,15 +13,49 @@ const SCORE_MA_WINDOW = 7;
 
 const signed = v => v == null ? '—' : (v >= 0 ? '+' : '−') + Math.abs(Math.round(v));
 
-// One read a day is noisy score-to-score, so smooth it with a trailing average.
+// The score's method changed in December 2026: 'tape' readings scored the mood of
+// the headlines (mostly the day's own move); 'beyond-tape' readings score what
+// the news implies with the market's own move set aside. The two answer
+// different questions, so the average never runs across the change: earlier
+// readings stay on the chart as dots only.
+const METHOD = 'beyond-tape';
+
+// One read a day is noisy score-to-score, so smooth it with a trailing average
+// over readings of the current method.
 function attachScoreSmoothing(rows) {
   for (let i = 0; i < rows.length; i++) {
+    if (rows[i].method !== METHOD) { rows[i].scoreMA = null; continue; }
     let sum = 0, cnt = 0;
     for (let k = Math.max(0, i - SCORE_MA_WINDOW + 1); k <= i; k++) {
-      if (rows[k].score != null) { sum += rows[k].score; cnt++; }
+      if (rows[k].method === METHOD && rows[k].score != null) { sum += rows[k].score; cnt++; }
     }
     rows[i].scoreMA = cnt ? parseFloat((sum / cnt).toFixed(2)) : null;
   }
+}
+
+// The events behind a reading. Built from DOM nodes, never innerHTML: the text
+// is a language model's paraphrase of third-party headlines.
+function renderEvents(latest) {
+  const list = document.getElementById('sentiment-events');
+  const events = latest.method === METHOD ? (latest.events || []) : [];
+  list.parentElement.hidden = !events.length;
+  list.replaceChildren(...events.map(e => {
+    const li = document.createElement('li');
+    const impact = document.createElement('span');
+    impact.className = 'event-impact mono';
+    impact.textContent = signed(e.impact);
+    impact.style.color = e.impact > 0 ? UP : e.impact < 0 ? DOWN : '';
+    const body = document.createElement('div');
+    const name = document.createElement('div');
+    name.className = 'event-name';
+    name.textContent = e.event;
+    const why = document.createElement('div');
+    why.className = 'event-why';
+    why.textContent = e.why + (e.items > 1 ? ` · ${e.items} stories` : '');
+    body.append(name, why);
+    li.append(impact, body);
+    return li;
+  }));
 }
 
 function renderLede(rows) {
@@ -42,6 +76,7 @@ function renderLede(rows) {
   document.getElementById('score-ma').textContent = signed(latest.scoreMA);
   document.getElementById('headline-count').textContent = latest.headlineCount ?? '—';
   document.getElementById('sentiment-summary').textContent = latest.summary || 'No summary filed for this session.';
+  renderEvents(latest);
 
   // A stale mood dressed as today's is the one thing this page must not show.
   const notice = document.getElementById('stale-notice');

@@ -155,7 +155,7 @@ export async function getValuation() {
 // key for that same calendar day.
 const SENTIMENT_PREFIX = 'sent#';
 
-export async function putSentiment({ date, score, label, summary, headlineCount, source = 'live' }) {
+export async function putSentiment({ date, score, label, summary, headlineCount, source = 'live', method = 'tape', events = [] }) {
   await client.send(new PutItemCommand({
     TableName: TABLE_NAME,
     Item: {
@@ -171,9 +171,19 @@ export async function putSentiment({ date, score, label, summary, headlineCount,
       // backfilled day draws on whatever a search index still has, not the
       // full same-day news cycle.
       source: { S: source },
+      // Which question the score answers ('tape' | 'beyond-tape', see METHOD in
+      // scrapers/sentiment.js). Readings from before the field are 'tape'.
+      method: { S: method },
+      // The events behind the score, as JSON (a few hundred bytes).
+      events: { S: JSON.stringify(events || []) },
       updatedAt: { S: new Date().toISOString() },
     },
   }));
+}
+
+function parseEvents(json) {
+  if (!json) return [];
+  try { const v = JSON.parse(json); return Array.isArray(v) ? v : []; } catch { return []; }
 }
 
 export async function getAllSentiment() {
@@ -199,6 +209,8 @@ export async function getAllSentiment() {
       summary: item.summary?.S || '',
       headlineCount: item.headlineCount?.N ? parseInt(item.headlineCount.N, 10) : null,
       source: item.source?.S || 'live',
+      method: item.method?.S || 'tape',
+      events: parseEvents(item.events?.S),
       updatedAt: item.updatedAt?.S || null,
     }))
     .sort((a, b) => a.date.localeCompare(b.date));

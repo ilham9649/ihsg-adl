@@ -3,14 +3,14 @@
 // Run with: node --test backend/test.js
 // ──────────────────────────────────────────────
 
-import { strictEqual, ok } from 'node:assert';
+import { strictEqual, ok, deepStrictEqual } from 'node:assert';
 import { test, describe } from 'node:test';
 
 import { buildDailyCounts, computeSeries, isStaleComparison } from './scrapers/yahoo.js';
 import { FALLBACK_TICKERS, IDX_TICKERS, DELISTED_TICKERS, getAllTickers } from './lib/tickers.js';
 import { dcfPerShare, residualIncomePerShare, isFinancial, median, trailingTwelveMonths, mostRecent, DISCOUNT_RATE, TERMINAL_GROWTH } from './scrapers/valuation.js';
 import { parseRssItems, mergeHeadlines, wibDateString, filterToday } from './scrapers/news.js';
-import { parseScoreResponse } from './scrapers/sentiment.js';
+import { parseScoreResponse, buildPrompt, MAX_EVENTS } from './scrapers/sentiment.js';
 import { weeklyCloses, ma200wSnapshot, summarizeMa200w } from './scrapers/ma200w.js';
 import { valueOn, capWeights, computeMovers, moversHistoryStart, aggregateMovers, aggregateSession, parseRange, monthsSpanned } from './scrapers/movers.js';
 import { parseStat, buildFloatSnapshot, MIN_COVERAGE } from './scrapers/freefloat.js';
@@ -606,6 +606,47 @@ describe('parseScoreResponse — tolerant LLM reply parsing', () => {
   test('pure garbage text yields null', () => {
     strictEqual(parseScoreResponse('I cannot complete this request.'), null);
     strictEqual(parseScoreResponse(''), null);
+  });
+
+  test('JSON mode can return blank content (all spaces): no reading, not a zero', () => {
+    strictEqual(parseScoreResponse('      '), null);
+  });
+
+  test('events are parsed, clamped and trimmed; a reply without them still scores', () => {
+    const v = parseScoreResponse(JSON.stringify({
+      score: 20, label: 'bullish', summary: 's',
+      events: [
+        { event: 'CIO resigns amid manipulation probe', items: 21, impact: 35, why: 'removes a governance overhang' },
+        { event: 'BI holds rate', items: '3', impact: 400, why: 'x' },
+      ],
+    }));
+    deepStrictEqual(v.events[0], { event: 'CIO resigns amid manipulation probe', items: 21, impact: 35, why: 'removes a governance overhang' });
+    strictEqual(v.events[1].items, 3);
+    strictEqual(v.events[1].impact, 100);
+    deepStrictEqual(parseScoreResponse('{"score": 5, "label": "neutral", "summary": "s"}').events, []);
+  });
+
+  test('a malformed event is dropped, not the reading; at most MAX_EVENTS kept', () => {
+    const events = [{ event: '', impact: 10 }, { event: 'no impact' }, 'junk', null,
+      ...Array.from({ length: 9 }, (_, i) => ({ event: `e${i}`, items: 1, impact: i }))];
+    const v = parseScoreResponse(JSON.stringify({ score: 1, label: 'neutral', summary: 's', events }));
+    strictEqual(v.score, 1);
+    strictEqual(v.events.length, MAX_EVENTS);
+    strictEqual(v.events[0].event, 'e0');
+  });
+});
+
+describe('buildPrompt — beyond the tape', () => {
+  const prompt = buildPrompt(Array.from({ length: 150 }, (_, i) => ({ title: `Headline ${i + 1}` })));
+
+  test('sends a full day (150 items), not the old 60', () => {
+    ok(prompt.includes('150. Headline 150'));
+  });
+
+  test('asks for JSON (required by JSON mode) with events, and sets the tape aside', () => {
+    ok(/JSON/.test(prompt));
+    ok(prompt.includes('"events"'));
+    ok(/TAPE/.test(prompt) && /foreign net buy\/sell/.test(prompt));
   });
 });
 
