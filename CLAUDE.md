@@ -45,6 +45,9 @@ LEDGER_API_DIR=/tmp/ledger-api npm run dev   # local, against saved API JSON (se
 - `lib/table.js` — `dataTable`: every table on the site (sortable headings, sticky header, 50 rows then "Show all"; a cell's alignment comes from the same `num` flag as its heading).
 - `styles/global.css` — design tokens on `:root` and every shared style; `styles/valuation.css` is the one page-specific sheet.
 
+- `lib/sections.js` — the section list (nav, footer, and each section's link-preview card). `lib/share.js` — the header's **Share** button: the system share sheet on a touch device, else a menu (copy link, WhatsApp, X, Telegram, Threads, LinkedIn, Facebook) of plain links to each network's share page — no third-party script. It shares `location.href`, so state in the URL (Bandarmology's `#CODE`) goes with it.
+- **Link previews:** every page has `og:image` = `public/og/<section id>.png`, a static 1200×630 card. Regenerate after changing a headline in `sections.js`: `npm run og -- <font dir>` (fonts and how to fetch them: header of `scripts/og-images.mjs`), then commit the PNGs. Static on purpose — networks cache the first image they fetch for a URL.
+
 > **CSP is `script-src 'self'`.** Keep scripts as bundled `<script src="../lib/…">` in pages; never add `<script is:inline>` or inline event handlers — they would be blocked in production.
 
 Design: **refined editorial** — Fraunces / Newsreader / JetBrains Mono on paper and ink, green up / red down, full-width figures with the prose folded away. Keep new pages in that system rather than inventing per-page styles.

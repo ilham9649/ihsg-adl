@@ -1,7 +1,9 @@
 ---
 // The one page shell every section shares: head, sticky header, footer.
-// Adding a section means adding it to SECTIONS — nothing else repeats.
+// Adding a section means adding it to SECTIONS (lib/sections.js) — nothing
+// else repeats.
 import '../styles/global.css';
+import { SECTIONS } from '../lib/sections.js';
 
 interface Props {
   title: string;
@@ -10,16 +12,10 @@ interface Props {
 }
 const { title, description, current } = Astro.props;
 
-const SECTIONS = [
-  { id: 'map', href: '/', name: 'Market Map' },
-  { id: 'breadth', href: '/breadth.html', name: 'Breadth & Momentum' },
-  { id: 'valuation', href: '/valuation.html', name: 'Valuation' },
-  { id: 'sentiment', href: '/sentiment.html', name: 'Sentiment' },
-  { id: 'trend', href: '/ma200w.html', name: 'Trend Line' },
-  { id: 'bandar', href: '/bandarmology.html', name: 'Bandarmology' },
-];
 const fullTitle = `${title} — The Jakarta Ledger`;
 const canonical = new URL(Astro.url.pathname, Astro.site);
+// The link-preview card for this section (scripts/og-images.mjs).
+const ogImage = new URL(`/og/${current}.png`, Astro.site);
 ---
 <!doctype html>
 <html lang="en">
@@ -37,7 +33,12 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
   <meta property="og:title" content={fullTitle}>
   <meta property="og:description" content={description}>
   <meta property="og:url" content={canonical}>
-  <meta name="twitter:card" content="summary">
+  <meta property="og:image" content={ogImage}>
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content={`${fullTitle}: ${description}`}>
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content={ogImage}>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400..700;1,9..144,400..600&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..500&family=JetBrains+Mono:wght@400;500;600;700&display=swap">
@@ -53,9 +54,25 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
         ))}
       </nav>
       <span class="freshness" id="freshness" role="status">Loading…</span>
+      <div class="share">
+        <button type="button" class="share-btn" id="share-btn" aria-haspopup="true" aria-expanded="false" aria-controls="share-menu">
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 1.5v8.5M4.5 5 8 1.5 11.5 5M3 8.5v5h10v-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>Share</span>
+        </button>
+        <div class="share-menu" id="share-menu" role="menu" hidden>
+          <button type="button" role="menuitem" data-share="copy">Copy link</button>
+          <a role="menuitem" data-share="whatsapp" target="_blank" rel="noopener noreferrer">WhatsApp</a>
+          <a role="menuitem" data-share="x" target="_blank" rel="noopener noreferrer">X</a>
+          <a role="menuitem" data-share="telegram" target="_blank" rel="noopener noreferrer">Telegram</a>
+          <a role="menuitem" data-share="threads" target="_blank" rel="noopener noreferrer">Threads</a>
+          <a role="menuitem" data-share="linkedin" target="_blank" rel="noopener noreferrer">LinkedIn</a>
+          <a role="menuitem" data-share="facebook" target="_blank" rel="noopener noreferrer">Facebook</a>
+        </div>
+      </div>
     </div>
   </header>
   <script src="../lib/nav.js"></script>
+  <script src="../lib/share.js"></script>
 
   <main id="main">
     <slot />
