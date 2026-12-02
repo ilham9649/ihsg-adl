@@ -91,4 +91,8 @@ if (OUT) {
   console.log(`stored ${summary.length} stocks in DynamoDB`);
   await putForeignMonths(foreign);
   console.log('stored the foreign flow months');
+  // The API's answers stay a day at the CloudFront edge, so clear them now or
+  // the page keeps the previous session until the next Lambda job clears it.
+  const { invalidateApiCache } = await import('../../backend/lib/cdn.js');
+  await invalidateApiCache('bandarmology job');
 }

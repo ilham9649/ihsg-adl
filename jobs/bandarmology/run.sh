@@ -10,6 +10,10 @@ ROOT="$(cd "$DIR/../.." && pwd)"
 LOG="${BANDARMOLOGY_LOG:-/root/bandarmology-cache/job.log}"
 mkdir -p "$(dirname "$LOG")"
 exec >>"$LOG" 2>&1
+# Server-only settings (CLOUDFRONT_DISTRIBUTION_ID, so the job can clear the
+# API cache after it writes). Kept beside the job, never in the repo;
+# deploy.sh does not overwrite it.
+[ -f "$ROOT/.env" ] && set -a && . "$ROOT/.env" && set +a
 echo "=== $(date -u +%FT%TZ) bandarmology run"
 python3 "$DIR/fetch_stockbit.py" "$@"
 rc=$?
