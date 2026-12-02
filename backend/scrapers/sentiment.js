@@ -11,7 +11,10 @@
 // no write) rather than storing a bad reading.
 
 const LLM_URL = 'https://api.deepseek.com/chat/completions'; // OpenAI-compatible
-const LLM_MODEL = process.env.SENTIMENT_LLM_MODEL || 'deepseek-chat';
+// DeepSeek-V4.1-Flash. `deepseek-chat` was retired on 2026-07-24 (DeepSeek's
+// change log); readings stopped after 2026-09-25. Flash rather than V4-Pro: one
+// short classification a day needs no reasoning, and Pro costs ~4x as much.
+const LLM_MODEL = process.env.SENTIMENT_LLM_MODEL || 'deepseek-flash';
 
 // Bounds the prompt's token cost. news.js now merges 3 sources sorted newest
 // first, so this caps to the most recent items across all of them rather than
@@ -55,6 +58,14 @@ async function callLLM(prompt) {
     body: JSON.stringify({
       model: LLM_MODEL,
       max_tokens: 300,
+      // V4 models think by default, and the reasoning would spend the 300 tokens
+      // before the answer. Scoring headlines needs none, so it is turned off.
+      thinking: { type: 'disabled' },
+      // JSON mode: the reply is a JSON object or blank (DeepSeek blanks output
+      // it can't parse as JSON) — never prose. A blank reply parses to null,
+      // so the day is skipped rather than stored. The prompt names "JSON" and
+      // shows the object, as JSON mode requires.
+      response_format: { type: 'json_object' },
       messages: [{ role: 'user', content: prompt }],
     }),
     signal: AbortSignal.timeout(30000),
