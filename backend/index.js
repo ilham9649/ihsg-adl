@@ -363,9 +363,9 @@ async function refreshSentiment() {
 
   const date = wibDateString();
   await putSentiment({ date, ...result, headlineCount: headlines.length });
-  await invalidateApiCache('sentiment refresh');
   console.log(`Sentiment complete: ${date} score=${result.score} (${headlines.length} headlines)`);
 
+  await invalidateApiCache('sentiment refresh');
   return {
     success: true,
     message: 'Refreshed sentiment',
