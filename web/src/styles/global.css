@@ -64,7 +64,7 @@ button, input, select { font: inherit; color: inherit; }
 }
 .site-bar .wrap {
   height: var(--bar-h);
-  display: flex; align-items: center; gap: 28px;
+  display: flex; align-items: center; gap: 20px;
 }
 .wordmark {
   font: 600 1.32rem/1 var(--display);
@@ -72,21 +72,28 @@ button, input, select { font: inherit; color: inherit; }
   text-decoration: none;
   white-space: nowrap;
 }
-.site-nav { display: flex; gap: 4px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.site-nav { display: flex; gap: 2px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .site-nav::-webkit-scrollbar { display: none; }
 .site-nav a {
   position: relative;
-  padding: 8px 12px;
-  font-size: .98rem;
+  /* Tight enough that all seven sections fit the 1200px measure; narrower
+     windows scroll the nav sideways, with a fade on the hidden edge. */
+  padding: 8px 8px;
+  font-size: .94rem;
   color: var(--ink-soft);
   text-decoration: none;
   white-space: nowrap;
   border-radius: var(--radius);
 }
 .site-nav a:hover { color: var(--ink); background: var(--rule-soft); }
+/* When the nav scrolls sideways (a narrow window or a phone), fade whichever
+   edge has more behind it; nav.js sets the classes and centres the current section. */
+.site-nav.more-right { -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); mask-image: linear-gradient(90deg, #000 85%, transparent); }
+.site-nav.more-left { -webkit-mask-image: linear-gradient(90deg, transparent, #000 15%); mask-image: linear-gradient(90deg, transparent, #000 15%); }
+.site-nav.more-left.more-right { -webkit-mask-image: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent); mask-image: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent); }
 .site-nav a[aria-current='page'] { color: var(--ink); font-weight: 600; }
 .site-nav a[aria-current='page']::after {
-  content: ''; position: absolute; left: 12px; right: 12px; bottom: -9px;
+  content: ''; position: absolute; left: 8px; right: 8px; bottom: -9px;
   height: 2px; background: var(--ink);
 }
 .freshness {
@@ -367,11 +374,6 @@ button, input, select { font: inherit; color: inherit; }
   .link-btn { min-height: 44px; margin-top: 0; }
   .legend-chip { min-height: 44px; padding: 0 14px; }
   .how summary { min-height: 44px; display: flex; align-items: center; }
-  /* The section nav scrolls sideways; fade whichever edge has more behind it
-     (nav.js sets the classes and centres the current section on load). */
-  .site-nav.more-right { -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); mask-image: linear-gradient(90deg, #000 85%, transparent); }
-  .site-nav.more-left { -webkit-mask-image: linear-gradient(90deg, transparent, #000 15%); mask-image: linear-gradient(90deg, transparent, #000 15%); }
-  .site-nav.more-left.more-right { -webkit-mask-image: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent); mask-image: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent); }
 }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
 

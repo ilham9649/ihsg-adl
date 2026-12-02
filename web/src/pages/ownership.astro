@@ -1,0 +1,139 @@
+---
+import Base from '../layouts/Base.astro';
+import Figure from '../components/Figure.astro';
+---
+<Base title="Ownership" current="owners"
+  description="Who holds more than 1% of every IDX stock, from KSEI's monthly register, and who bought, sold, crossed 1% or fell below it since the month before.">
+
+  <div class="wrap">
+    <header class="page-head">
+      <div class="kicker">Ownership · KSEI register of holders above 1% · <span id="as-of">—</span></div>
+      <h1>Who owns the IDX</h1>
+      <p class="dek">Every month KSEI publishes each listed company's shareholders above 1%. This page reads the latest
+        register against the one before it: who holds what, who added or cut a stake, and who crossed the 1% line
+        either way.</p>
+    </header>
+
+    <section class="hero" aria-label="Latest register">
+      <div class="hero-lead">
+        <div class="hero-label">Held by holders above 1% · <span id="hero-date">median stock</span></div>
+        <div class="hero-figure" id="held-median">—</div>
+        <div class="hero-verdict" id="held-verdict">Reading the register…</div>
+        <dl class="hero-meta">
+          <div><dt>Register</dt><dd id="meta-now">—</dd></div>
+          <div><dt>Compared with</dt><dd id="meta-prev">—</dd></div>
+        </dl>
+      </div>
+      <div class="tiles">
+        <div class="tile"><div class="tile-label">Stocks</div><div class="tile-value" id="n-stocks">—</div><div class="tile-note"><span id="n-lines">—</span> stakes above 1%</div></div>
+        <div class="tile"><div class="tile-label">Bought</div><div class="tile-value up" id="n-bought">—</div><div class="tile-note">Stakes with more shares than a month ago</div></div>
+        <div class="tile"><div class="tile-label">Sold</div><div class="tile-value down" id="n-sold">—</div><div class="tile-note">Fewer shares, still above 1%</div></div>
+        <div class="tile"><div class="tile-label">New above 1%</div><div class="tile-value up" id="n-new">—</div><div class="tile-note">Holders not on last month's register</div></div>
+        <div class="tile"><div class="tile-label">Fell below 1%</div><div class="tile-value down" id="n-gone">—</div><div class="tile-note">On last month's register, gone from this one</div></div>
+        <div class="tile"><div class="tile-label">Foreign</div><div class="tile-value" id="foreign-share">—</div><div class="tile-note">Of all shares held above 1%</div></div>
+      </div>
+    </section>
+
+    <Figure no="Fig. I" title="This month's moves"
+      dek="Every stake that changed between the two registers, largest change in percentage points first.">
+      <div class="table-tools">
+        <div class="segmented" id="move" role="group" aria-label="Which moves to show">
+          <button type="button" data-move="all" aria-pressed="true">All</button>
+          <button type="button" data-move="bought" aria-pressed="false">Bought</button>
+          <button type="button" data-move="sold" aria-pressed="false">Sold</button>
+          <button type="button" data-move="new" aria-pressed="false">New above 1%</button>
+          <button type="button" data-move="gone" aria-pressed="false">Fell below 1%</button>
+        </div>
+        <span class="table-count" id="move-count"></span>
+      </div>
+      <div class="table-wrap"><table id="move-table" class="data-table"></table></div>
+      <div class="table-more"><button type="button" class="btn" id="move-more" hidden>Show all</button></div>
+      <Fragment slot="how">
+        <p><b>Bought</b> and <b>sold</b> are read from the share count, not the percentage: a rights issue or a new
+          listing of shares lowers every holder's percentage without anyone selling, and those rows show as
+          <b>share base</b> instead.</p>
+        <p><b>Fell below 1%</b> means the holder dropped off a register that only lists stakes above 1%. They may
+          have sold everything, or kept 0.99%. The register cannot tell which. Likewise <b>new above 1%</b> may be a
+          holder who added a little to an existing stake just under 1%.</p>
+        <p>A large move is often a transfer inside a group, for example a founder moving shares to a family holding
+          company, rather than a trade with the market. Check the stock's own register in Fig. II.</p>
+      </Fragment>
+    </Figure>
+
+    <Figure no="Fig. II" title="One stock's register"
+      dek="Every holder above 1% in the stock picked, with the change since last month.">
+      <div class="table-tools">
+        <input type="search" id="stock-input" class="search" list="stock-codes" placeholder="Ticker, e.g. BBCA" aria-label="Pick a stock by ticker" autocomplete="off" spellcheck="false">
+        <datalist id="stock-codes"></datalist>
+        <span class="table-count" id="stock-read"></span>
+      </div>
+      <div class="table-wrap"><table id="stock-table" class="data-table no-toolbar"></table></div>
+    </Figure>
+
+    <Figure no="Fig. III" title="One holder's stakes"
+      dek="Every stock a holder owns more than 1% of. Type at least three letters of the name.">
+      <div class="table-tools">
+        <input type="search" id="holder-input" class="search" placeholder="Holder, e.g. Saratoga" aria-label="Find a holder by name" autocomplete="off" spellcheck="false">
+        <span class="table-count" id="holder-count"></span>
+      </div>
+      <div class="table-wrap"><table id="holder-table" class="data-table no-toolbar"></table></div>
+      <div class="table-more"><button type="button" class="btn" id="holder-more" hidden>Show all</button></div>
+      <Fragment slot="how">
+        <p>Names are as KSEI files them. The register's compiler groups spellings of one holder into one entity, and a
+          match on any spelling brings up that entity's whole list. A person or company holding through several
+          accounts or nominees appears once per account.</p>
+      </Fragment>
+    </Figure>
+  </div>
+
+  <div class="toolbar">
+    <div class="wrap">
+      <span class="toolbar-label">Find</span>
+      <span class="spacer"></span>
+      <input type="search" id="search-input" class="search" placeholder="Ticker or company…" aria-label="Filter stocks by ticker or company">
+    </div>
+  </div>
+
+  <div class="wrap">
+    <section class="figure" aria-labelledby="stocks-title">
+      <div class="figure-head">
+        <span class="figure-no">Tab. A</span>
+        <h2 id="stocks-title">Most closely held</h2>
+      </div>
+      <div class="table-tools">
+        <p class="figure-dek" style="margin:0">Every stock on the register, by the share its holders above 1% own
+          together. Click a row to open its register in Fig. II.</p>
+        <span class="table-count" id="row-count"></span>
+      </div>
+      <div class="table-wrap"><table id="data-table" class="data-table"></table></div>
+      <div class="table-more"><button type="button" class="btn" id="row-more" hidden>Show all</button></div>
+    </section>
+
+    <section class="figure" aria-labelledby="method-title">
+      <div class="figure-head">
+        <span class="figure-no">Method</span>
+        <h2 id="method-title">Terms of the reading</h2>
+      </div>
+      <dl class="method">
+        <div><dt>Source</dt><dd>KSEI's <b>monthly register of shareholders above 1%</b>, published on idx.co.id at
+          each month end (<a id="register-link" href="https://www.idx.co.id/id/perusahaan-tercatat/data-kepemilikan-saham/" rel="noopener">the register</a>).
+          It is read from a SQLite compilation of the same files by
+          <a href="https://github.com/0xrsydn/idx-cli" rel="noopener">idx-cli</a>, checked against its published
+          checksum.</dd></div>
+        <div><dt>Held above 1%</dt><dd>The sum of every listed stake. It is <b>not the official free float</b>: that
+          also excludes directors, affiliates and treasury shares below 1%, and counts some holders above 1% as
+          float.</dd></div>
+        <div><dt>Bought / sold</dt><dd>From the change in <b>shares held</b>, so a change in the company's share count
+          never reads as a trade. Percentages are KSEI's own, to two decimals.</dd></div>
+        <div><dt>Foreign</dt><dd>KSEI's own <b>local / foreign</b> flag for each holder. A few holders carry no flag
+          and count as neither.</dd></div>
+        <div><dt>Lag</dt><dd>The register is a <b>month-end snapshot</b>, published days later. It says who held what
+          then, not today.</dd></div>
+        <div><dt>Not a signal</dt><dd>A change of holder is a fact on record, not a forecast. Large moves are often
+          transfers within one group.</dd></div>
+      </dl>
+    </section>
+  </div>
+
+  <script src="../lib/ownership.js"></script>
+</Base>

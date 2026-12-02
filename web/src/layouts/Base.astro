@@ -6,7 +6,7 @@ import '../styles/global.css';
 interface Props {
   title: string;
   description: string;
-  current: 'map' | 'breadth' | 'valuation' | 'sentiment' | 'trend' | 'bandar';
+  current: 'map' | 'breadth' | 'valuation' | 'sentiment' | 'trend' | 'bandar' | 'owners';
 }
 const { title, description, current } = Astro.props;
 
@@ -17,6 +17,7 @@ const SECTIONS = [
   { id: 'sentiment', href: '/sentiment.html', name: 'Sentiment' },
   { id: 'trend', href: '/ma200w.html', name: 'Trend Line' },
   { id: 'bandar', href: '/bandarmology.html', name: 'Bandarmology' },
+  { id: 'owners', href: '/ownership.html', name: 'Ownership' },
 ];
 const fullTitle = `${title} — The Jakarta Ledger`;
 const canonical = new URL(Astro.url.pathname, Astro.site);
@@ -77,6 +78,7 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
         <ul>
           <li>Prices and accounts from Yahoo Finance, tallied after the 17:00 WIB close</li>
           <li>Headlines from CNBC Indonesia, Kontan and Detik Finance</li>
+          <li>Shareholders above 1% from KSEI's monthly register</li>
           <li class="mono">finance.sulaksono.id</li>
         </ul>
       </div>

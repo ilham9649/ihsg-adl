@@ -4,6 +4,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  # KSEI's month-end ownership register reaches the Ownership page only through
+  # a deploy (jobs/ownership/build.py runs in the build). A weekly run picks up
+  # a new month without a code change; it redeploys the frontend only.
+  schedule:
+    - cron: '0 2 * * 1'   # Mondays 09:00 WIB
 
 permissions:
   contents: read
@@ -23,6 +28,15 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: web/package-lock.json
+
+      - name: Build ownership data
+        # Public data (KSEI's register of holders above 1%), no credentials.
+        # If the snapshot can't be fetched, the live copy is reused so the
+        # S3 sync's --delete never removes the page's data.
+        run: |
+          python3 -I jobs/ownership/build.py \
+            --out web/public/data/ownership.json \
+            --fallback-url https://finance.sulaksono.id/data/ownership.json
 
       - name: Build site
         run: |
@@ -69,6 +83,8 @@ jobs:
 
   deploy-backend:
     name: Deploy Backend Lambda
+    # The weekly run only refreshes the ownership data: nothing to redeploy here.
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     needs: []
     steps:
