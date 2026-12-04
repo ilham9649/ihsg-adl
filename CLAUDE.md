@@ -48,7 +48,7 @@ LEDGER_API_DIR=/tmp/ledger-api npm run dev   # local, against saved API JSON (se
 - `lib/sections.js` — the section list (nav, footer, and each section's link-preview card). `lib/share.js` — the header's **Share** button: the system share sheet on a touch device, else a menu (copy link, WhatsApp, X, Telegram, Threads, LinkedIn, Facebook) of plain links to each network's share page — no third-party script. It shares `location.href`, so state in the URL (Bandarmology's `#CODE`) goes with it.
 - **Link previews:** every page has `og:image` = `public/og/<section id>.png`, a static 1200×630 card. Regenerate after changing a headline in `sections.js`: `npm run og -- <font dir>` (fonts and how to fetch them: header of `scripts/og-images.mjs`), then commit the PNGs. Static on purpose — networks cache the first image they fetch for a URL.
 
-> **CSP is `script-src 'self'`.** Keep scripts as bundled `<script src="../lib/…">` in pages; never add `<script is:inline>` or inline event handlers — they would be blocked in production.
+> **CSP is `script-src 'self'`.** Keep scripts as bundled `<script src="../lib/…">` in pages; never add `<script is:inline>` or inline event handlers — they would be blocked in production. Astro would also inline any bundled script under 4KB on its own; `vite.build.assetsInlineLimit: 0` in `astro.config.mjs` stops that, and `npm run build` ends with `scripts/check-csp.mjs`, which fails on any inline script. `npm run dev` serves scripts as files either way, so a blocked script only shows in a build.
 
 Design: **refined editorial** — Fraunces / Newsreader / JetBrains Mono on paper and ink, green up / red down, full-width figures with the prose folded away. Keep new pages in that system rather than inventing per-page styles.
 
