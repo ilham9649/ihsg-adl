@@ -33,7 +33,15 @@ export default defineConfig({
   site: 'https://finance.sulaksono.id',
   output: 'static',
   build: { format: 'file', inlineStylesheets: 'never' },
-  vite: apiDir
-    ? { plugins: [savedApi] }
-    : { server: { proxy: { '/api': { target: 'https://finance.sulaksono.id', changeOrigin: true, secure: true } } } },
+  vite: {
+    // Never inline a script into the page. Astro inlines any bundled script
+    // under this size (4KB by default), and the CSP (`script-src 'self'`)
+    // blocks inline scripts, so a small one would silently do nothing in
+    // production while working in `npm run dev`. scripts/check-csp.mjs
+    // fails the build if one slips through.
+    build: { assetsInlineLimit: 0 },
+    ...(apiDir
+      ? { plugins: [savedApi] }
+      : { server: { proxy: { '/api': { target: 'https://finance.sulaksono.id', changeOrigin: true, secure: true } } } }),
+  },
 });
