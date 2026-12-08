@@ -3,16 +3,17 @@ import Base from '../layouts/Base.astro';
 import '../styles/valuation.css';
 ---
 <Base title="Valuation" current="valuation"
-  description="What the IHSG costs: its P/E, P/BV and an estimate of its worth, sector by sector, and the same three figures for every listed company.">
+  description="What the IHSG costs: its P/E, P/BV, dividend yield and DCF value, sector by sector, and the same figures for every listed company.">
 
   <div class="wrap">
     <header class="page-head">
       <h1>What the market costs</h1>
       <p class="dek">The IHSG priced as if it were one company, then every listed company beside it: what you pay for a
-        rupiah of profit, for a rupiah of net assets, and against an estimate of the cash the business will make. These
+        rupiah of profit, for a rupiah of net assets, and against a discounted cash flow (DCF) value: the cash the business
+        will make, priced today. These
         figures compare prices. They do not forecast them.</p>
       <p class="page-meta">Prices at the close of <b id="price-date">—</b> · <b id="company-count">—</b> companies with
-        accounts, <b id="valued-count">—</b> with an estimate of worth</p>
+        accounts, <b id="valued-count">—</b> with a DCF value</p>
     </header>
 
     <section class="hero" aria-label="The index at a glance">
@@ -29,8 +30,8 @@ import '../styles/valuation.css';
       </div>
       <div class="tiles">
         <div class="tile"><div class="tile-label">Price to book</div><div class="tile-value" id="index-pb">—</div><svg class="tile-spark" id="spark-pb" aria-hidden="true"></svg><div class="tile-note" id="index-pb-note">Price over net assets</div></div>
-        <div class="tile"><div class="tile-label">Worth, on our estimates</div><div class="tile-value" id="index-worth">—</div><svg class="tile-spark" id="spark-worth" aria-hidden="true"></svg><div class="tile-note" id="index-worth-note">The index level its cash flows support</div></div>
-        <div class="tile"><div class="tile-label">Below their estimate</div><div class="tile-value" id="index-below">—</div><div class="tile-note">Of the index we can estimate, by weight</div></div>
+        <div class="tile"><div class="tile-label">DCF value</div><div class="tile-value" id="index-worth">—</div><svg class="tile-spark" id="spark-worth" aria-hidden="true"></svg><div class="tile-note" id="index-worth-note">The index level its cash flows support</div></div>
+        <div class="tile"><div class="tile-label">Below their DCF value</div><div class="tile-value" id="index-below">—</div><div class="tile-note">Of the index with a DCF value, by weight</div></div>
         <div class="tile"><div class="tile-label">Cheapest sector</div><div class="tile-value word" id="sector-cheap">—</div><div class="tile-note" id="sector-cheap-note">Lowest price to earnings</div></div>
         <div class="tile"><div class="tile-label">Dearest sector</div><div class="tile-value word" id="sector-dear">—</div><div class="tile-note" id="sector-dear-note">Highest price to earnings</div></div>
         <div class="tile"><div class="tile-label">Losing money</div><div class="tile-value" id="index-loss">—</div><div class="tile-note">Share of the index by weight</div></div>
@@ -51,9 +52,9 @@ import '../styles/valuation.css';
           price each year. <b>P/BV</b> is the price paid for a rupiah of net assets: under 1× the market values them for
           less than their books say they hold. Both are the sector's total market value over its total earnings or book,
           so a company losing money pulls them up, and a sector whose companies lose more than they earn has no P/E.</p>
-        <p><b>Worth</b> is our estimate of what the sector's companies are worth against what they cost: +15% means
-          their cash flows support a price 15% higher. Mining companies in heavy construction, which make no free cash
-          yet, have no estimate, so a sector is left blank where the estimate covers under half of it.</p>
+        <p><b>DCF</b> is the sector's discounted cash flow value against what its companies cost: +15% means their
+          cash flows support a price 15% higher. Mining companies in heavy construction, which make no free cash
+          yet, have no DCF value, so a sector is left blank where the DCF covers under half of it.</p>
       </details>
     </section>
   </div>
@@ -82,7 +83,7 @@ import '../styles/valuation.css';
           <button type="button" data-metric="pe" aria-pressed="true">P/E</button>
           <button type="button" data-metric="pb" aria-pressed="false">P/BV</button>
           <button type="button" data-metric="dy" aria-pressed="false">Dividend yield</button>
-          <button type="button" data-metric="worth" aria-pressed="false">Worth</button>
+          <button type="button" data-metric="worth" aria-pressed="false">DCF</button>
         </div>
         <p class="bx-caption" id="metric-caption">Its P/E against its sector's median P/E</p>
       </div>
@@ -99,13 +100,13 @@ import '../styles/valuation.css';
         <summary>How to read this</summary>
         <p>Each step from the centre line is a doubling: one step left is half the sector's P/E (or P/BV), two steps a
           quarter. For dividend yield the scale turns over, because a higher yield is the cheaper share: one step left
-          pays twice the sector's yield. <b>Worth</b> is measured against the company's own price, not its sector: one
-          step left, our estimate is twice what it costs.</p>
+          pays twice the sector's yield. <b>DCF</b> is measured against the company's own price, not its sector: one
+          step left, its DCF value is twice what it costs.</p>
         <p>The median is the middle company's figure, so a small company counts as much as a large one. That is why it
           differs from the sector's P/E in Fig. I, which is the sector's total value over its total earnings.</p>
         <p>Companies past four times either way are counted at the row's end; a hollow dot is one of them, shown because
           you picked or searched for it. Companies with no place on a measure (losing money, paying
-          nothing, no estimate) are counted beside their sector. Being cheap against your sector is not the same as
+          nothing, no DCF value) are counted beside their sector. Being cheap against your sector is not the same as
           being cheap: a whole sector can be dear at once, and a very low figure is often a one-off in the accounts.</p>
       </details>
       <details class="table-view">
@@ -132,7 +133,7 @@ import '../styles/valuation.css';
         <div><dt>Book</dt><dd>Shareholders' equity from the <b>latest balance sheet</b>, over the shares then on issue.</dd></div>
         <div><dt>Dividends</dt><dd>Cash paid out over the <b>last four quarters</b> where filed cleanly, the <b>last full
           year</b> otherwise, over today's price. Most IDX companies pay once a year.</dd></div>
-        <div><dt>Worth</dt><dd>Future cash discounted at <b>13%</b> a year: five years at the company's own growth rate,
+        <div><dt>DCF</dt><dd>Future cash discounted at <b>13%</b> a year: five years at the company's own growth rate,
           then <b>4%</b> for ever. One rate for every company, which treats a utility and a mining junior as equally
           risky. They are not.</dd></div>
       </dl>
@@ -140,15 +141,15 @@ import '../styles/valuation.css';
         <p><b>The index as one company.</b> Its P/E is the total market value of its members over their total earnings,
           each at its index weight, which is how the index itself would report them. An average of the companies'
           own P/Es would let one stock on 800× set the figure.</p>
-        <p><b>Operating companies</b> are estimated from free cash flow: the median of the years they have filed, grown
+        <p><b>Operating companies</b> are valued on their free cash flow: the median of the years they have filed, grown
           five years, then a closing value, less debt and plus cash. The median, because one asset sale must not
           become a perpetuity.</p>
         <p><b>Banks and insurers</b> cannot be. Their reported cash flow is deposits and loans moving, not the business.
-          They are estimated from what they earn above the 13% their shareholders could get elsewhere: a bank earning
-          exactly that is worth exactly its book.</p>
-        <p><b>Some companies have no estimate</b>: those losing money, those without free cash flow, and those Yahoo
+          Their DCF discounts what they earn above the 13% their shareholders could get elsewhere (an excess-return
+          model): a bank earning exactly that is worth exactly its book.</p>
+        <p><b>Some companies have no DCF value</b>: those losing money, those without free cash flow, and those Yahoo
           Finance gives no sector or too few filings. They still have a P/E or a P/BV where the accounts allow. The
-          index's worth rests only on the companies estimated, and says what share of it that is.</p>
+          index's DCF value rests only on the companies valued, and says what share of it that is.</p>
         <p><b>What it cannot tell you.</b> A cheap market can get cheaper, and a whole sector can be dear at once. The
           accounts come from Yahoo Finance, which can lag a filing or miss a share split: a company far off the rest of
           its sector is usually a data problem before it is a bargain.</p>

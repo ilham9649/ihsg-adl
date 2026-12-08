@@ -3,7 +3,7 @@
 // placed by how many doublings separate its figure from the sector's median.
 // Left of the centre line it costs less than its sector, right of it more.
 // A dot's area is its weight in the IHSG. One metric at a time (P/E, P/BV,
-// dividend yield, or our estimate of worth against the price); switching
+// dividend yield, or its DCF value against the price); switching
 // glides every dot to its new place.
 //
 // Drawn in real pixels (viewBox = on-screen size, redrawn on resize) so the
@@ -52,10 +52,10 @@ export const METRICS = {
   },
   // Not against the sector: against the company's own price.
   worth: {
-    label: 'Worth', caption: 'Our estimate of its worth against its price',
+    label: 'DCF', caption: 'Its discounted cash flow value against its price',
     ticks: ['4×', '2×', 'At its price', '½×', '¼×'],
     x: c => (c.fairValue > 0 && c.price > 0 ? Math.log2(c.price / c.fairValue) : null),
-    why: c => (c.fairValue != null ? 'no value' : 'not estimated'),
+    why: c => (c.fairValue != null ? 'negative DCF' : 'no DCF'),
     median: () => '',
   },
 };
