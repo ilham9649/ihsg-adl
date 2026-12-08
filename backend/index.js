@@ -94,11 +94,15 @@ async function refreshData() {
     const tickers = await getAllTickers();
     console.log(`Scraping ${tickers.length} tickers, ${DAYS_BACK} days back`);
 
-    // IHSG index (^JKSE) OHLC for the price panel.
+    // IHSG index (^JKSE) OHLC and volume for the price panel. fetchChart turns
+    // a missing volume into 0, and the index never trades zero, so 0 → null.
     const indexBars = await fetchChart('^JKSE', DAYS_BACK);
     const indexMap = {};
     for (const b of indexBars) {
-      indexMap[b.date] = { ihsgOpen: b.open, ihsgHigh: b.high, ihsgLow: b.low, ihsg: b.close };
+      indexMap[b.date] = {
+        ihsgOpen: b.open, ihsgHigh: b.high, ihsgLow: b.low, ihsg: b.close,
+        ihsgVolume: b.volume > 0 ? b.volume : null,
+      };
     }
     console.log(`IHSG index bars: ${indexBars.length}`);
     // Reference "today" for the 200-week MA staleness check below — a
@@ -188,13 +192,14 @@ async function refreshData() {
     // Recompute the FULL series from the fresh scrape (drops phantom days).
     const series = computeSeries(Object.values(dayMap));
 
-    // Attach IHSG index OHLC per date.
+    // Attach IHSG index OHLC and volume per date.
     for (const row of series) {
       const idx = indexMap[row.date] || {};
       row.ihsg = idx.ihsg ?? null;
       row.ihsgOpen = idx.ihsgOpen ?? null;
       row.ihsgHigh = idx.ihsgHigh ?? null;
       row.ihsgLow = idx.ihsgLow ?? null;
+      row.ihsgVolume = idx.ihsgVolume ?? null;
     }
 
     // Overwrite the series and delete any dates no longer present.

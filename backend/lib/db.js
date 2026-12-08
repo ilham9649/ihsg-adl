@@ -18,7 +18,7 @@ export async function getAllData() {
   do {
     const result = await client.send(new ScanCommand({
       TableName: TABLE_NAME,
-      ProjectionExpression: '#d, advances, declines, unchanged, spread, #r, adLine, mcClellan, pctAdvancing, ihsg, ihsgOpen, ihsgHigh, ihsgLow',
+      ProjectionExpression: '#d, advances, declines, unchanged, spread, #r, adLine, mcClellan, pctAdvancing, ihsg, ihsgOpen, ihsgHigh, ihsgLow, ihsgVolume',
       ExpressionAttributeNames: { '#d': 'date', '#r': 'ratio' },
       // Only daily breadth rows. Skips the refresh lock and the valuation row,
       // neither of which carries the daily fields this parser reads.
@@ -47,6 +47,7 @@ export async function getAllData() {
       ihsgOpen: num(item, 'ihsgOpen'),
       ihsgHigh: num(item, 'ihsgHigh'),
       ihsgLow: num(item, 'ihsgLow'),
+      ihsgVolume: num(item, 'ihsgVolume'),
     }))
     .filter(item => !isNaN(item.advances)) // Filter out any malformed items
     .sort((a, b) => a.date.localeCompare(b.date));
@@ -68,7 +69,7 @@ function buildItem(r) {
   if (typeof r.pctAdvancing === 'number' && !isNaN(r.pctAdvancing)) {
     item.pctAdvancing = { N: String(r.pctAdvancing) };
   }
-  for (const k of ['ihsg', 'ihsgOpen', 'ihsgHigh', 'ihsgLow']) {
+  for (const k of ['ihsg', 'ihsgOpen', 'ihsgHigh', 'ihsgLow', 'ihsgVolume']) {
     if (typeof r[k] === 'number' && !isNaN(r[k])) item[k] = { N: String(r[k]) };
   }
   return item;
