@@ -6,7 +6,7 @@
 import { strictEqual, ok, deepStrictEqual } from 'node:assert';
 import { test, describe } from 'node:test';
 
-import { buildDailyCounts, computeSeries, isStaleComparison } from './scrapers/yahoo.js';
+import { buildDailyCounts, computeSeries, isStaleComparison, parseChart } from './scrapers/yahoo.js';
 import { FALLBACK_TICKERS, IDX_TICKERS, DELISTED_TICKERS, getAllTickers } from './lib/tickers.js';
 import { dcfPerShare, residualIncomePerShare, isFinancial, median, trailingTwelveMonths, mostRecent, DISCOUNT_RATE, TERMINAL_GROWTH, perShareBasics, sectorMultiples, attachSectorValues, MIN_PEERS, revenueSeries, indexValuation, mergeIndexHistory, parseFundamentals } from './scrapers/valuation.js';
 import { parseRssItems, mergeHeadlines, wibDateString, filterToday } from './scrapers/news.js';
@@ -171,6 +171,55 @@ describe('Delisted universe', () => {
     strictEqual(universe.length, IDX_TICKERS.length + DELISTED_TICKERS.length, 'universe includes both');
     ok(universe.every(t => t.endsWith('.JK')), 'all suffixed for Yahoo');
     ok(universe.includes('MYRX.JK'), 'a delisted name reaches the scraper');
+  });
+});
+
+describe('parseChart — a traded bar Yahoo left without a close', () => {
+  // ^JKSE on 2026-12-08: open/high/low present, close null and volume 0 on the
+  // newest bar, while the quote already held the close.
+  const at = (d, h) => Date.UTC(2026, 11, d, h) / 1000;   // IDX bars stamp 09:00 WIB = 02:00 UTC
+  const chart = ({ closes = [5410.69, 5358.0, null], opens = [5424.7, 5412.3, 5366.0], quoteDay = 8 } = {}) => ({
+    meta: { gmtoffset: 25200, regularMarketPrice: 5352.618, regularMarketTime: at(quoteDay, 9) },
+    timestamp: [at(4, 2), at(7, 2), at(8, 2)],
+    indicators: {
+      quote: [{ open: opens, high: [5440, 5420, 5394], low: [5382, 5337, 5328], close: closes, volume: [1, 1, 0] }],
+      adjclose: [{ adjclose: closes }],
+    },
+  });
+
+  test('fills the newest bar from a same-day quote, and marks it', () => {
+    const bars = parseChart(chart());
+    strictEqual(bars.length, 3);
+    const last = bars[2];
+    strictEqual(last.date, '2026-12-08');
+    strictEqual(last.close, 5352.618);
+    strictEqual(last.adjClose, 5352.618);
+    strictEqual(last.filled, true);
+    strictEqual(bars[1].filled, undefined);
+  });
+
+  test('drops the newest bar when the quote is from another day', () => {
+    const bars = parseChart(chart({ quoteDay: 7 }));
+    deepStrictEqual(bars.map(b => b.date), ['2026-12-04', '2026-12-07']);
+  });
+
+  test('keeps an older hole only from a close filled on an earlier run', () => {
+    const hole = chart({ closes: [5410.69, null, 5352.62] });
+    deepStrictEqual(parseChart(hole).map(b => b.date), ['2026-12-04', '2026-12-08']);
+    const kept = parseChart(hole, { closes: { '2026-12-07': 5358 } });
+    deepStrictEqual(kept.map(b => [b.date, b.close]), [['2026-12-04', 5410.69], ['2026-12-07', 5358], ['2026-12-08', 5352.62]]);
+  });
+
+  test("never fills a holiday, and Yahoo's own close always wins", () => {
+    const holiday = chart({ opens: [5424.7, null, 5366.0], closes: [5410.69, null, 5352.62] });
+    deepStrictEqual(parseChart(holiday, { closes: { '2026-12-07': 5358 } }).map(b => b.date), ['2026-12-04', '2026-12-08']);
+    const repaired = parseChart(chart({ closes: [5410.69, 5358.0, 5352.62] }), { closes: { '2026-12-08': 1 } });
+    strictEqual(repaired[2].close, 5352.62);
+    strictEqual(repaired[2].filled, undefined);
+  });
+
+  test('reads nothing from an empty result', () => {
+    deepStrictEqual(parseChart(undefined), []);
   });
 });
 

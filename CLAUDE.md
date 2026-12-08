@@ -88,7 +88,11 @@ The list is **incomplete** (2025 only; IDX delisted ~60–70 companies over 2010
 > **Refresh scale & API Gateway 29s limit:** a ~967-ticker × 16-year scrape (`DAYS_BACK = 6100`, history to ~2010) takes ~5 minutes — measured ~300s, against the 900s Lambda cap (batches of 6, 1.5s apart; daily counts folded incrementally to bound memory). The scheduled EventBridge run invokes the Lambda directly, bounded only by the Lambda timeout (900s — keep it there). The manual `POST /api/ad/refresh` **Refresh** button goes through API Gateway (~29s cap) so it returns 504 even though the Lambda keeps running and still writes the data. Treat the daily cron as the source of truth; big repopulations can be run locally against the prod table.
 
 ### Yahoo Finance Scraper
-Uses Yahoo Finance v8 chart API directly (`/v8/finance/chart/{ticker}`) — no external library dependency. Rate limited by:
+Uses Yahoo Finance v8 chart API directly (`/v8/finance/chart/{ticker}`) — no external library dependency. Bars are read by `parseChart` (pure, tested).
+
+> ⚠️ **Yahoo's newest daily bar can come without a close.** On 2026-12-08 `^JKSE`'s bar had open/high/low but `close: null`, volume 0, while `meta.regularMarketPrice` already held the 5,352.62 close. The bar was dropped, so the breadth row had `ihsg: null` and the movers, session map and ledger (all windowed on the index's bars) stopped at 12-07. `parseChart` now fills the **last** bar's missing close from the quote when the quote is from that bar's trading day (marked `filled`), and the refresh stores such closes in `_ihsgcloses` (`{date: close}`) and passes them back in, so the session survives once a newer bar arrives, even if Yahoo never repairs it. Yahoo's own close always wins; a bar with no open (a holiday: 52 of them in `^JKSE` since 2010) is never filled.
+
+Rate limited by:
 - Processing in batches of 6 tickers in parallel
 - 1.5-second delay between batches
 - Processes ~957 tickers in ~5-8 minutes (no-data micro-caps 404 fast, so failures don't slow it much)

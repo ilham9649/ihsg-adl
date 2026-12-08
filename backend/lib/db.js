@@ -183,6 +183,31 @@ export async function putIndexValuation(latest, history) {
   }));
 }
 
+// ── IHSG closes Yahoo left empty ──
+// { date: close } for sessions whose ^JKSE bar came without a close and was
+// filled from Yahoo's quote (parseChart in scrapers/yahoo.js), so the session
+// survives later refreshes even if Yahoo never repairs the bar. One small item.
+const INDEX_CLOSES_KEY = '_ihsgcloses';
+
+export async function getIndexCloses() {
+  const result = await client.send(new GetItemCommand({
+    TableName: TABLE_NAME,
+    Key: { date: { S: INDEX_CLOSES_KEY } },
+  }));
+  return result.Item?.closes?.S ? JSON.parse(result.Item.closes.S) : {};
+}
+
+export async function putIndexCloses(closes) {
+  await client.send(new PutItemCommand({
+    TableName: TABLE_NAME,
+    Item: {
+      date: { S: INDEX_CLOSES_KEY },
+      updatedAt: { S: new Date().toISOString() },
+      closes: { S: JSON.stringify(closes) },
+    },
+  }));
+}
+
 // ── Sentiment ──
 // One item PER DAY, like the daily breadth rows, but under a distinct key
 // prefix (`sent#YYYY-MM-DD`) so it can never collide with — or be clobbered
