@@ -34,6 +34,7 @@ const MAX_STAGE1_GROWTH = 0.15;
 const FIELDS = [
   'annualFreeCashFlow',
   'annualTotalRevenue',
+  'annualOperatingRevenue',
   'annualOrdinarySharesNumber',
   'annualTotalDebt',
   'annualCashAndCashEquivalents',
@@ -174,6 +175,17 @@ export function median(series) {
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
+/**
+ * Revenue history for the growth rate. Yahoo stopped filling annualTotalRevenue
+ * for IDX tickers in December 2026 (ASII, TLKM: no points) while it still
+ * serves annualOperatingRevenue over the same years. Total wins where it
+ * exists; operating revenue stands in, so growth doesn't silently fall back to
+ * the 5% default for every company.
+ */
+export function revenueSeries(f) {
+  return f.annualTotalRevenue?.length ? f.annualTotalRevenue : (f.annualOperatingRevenue || []);
+}
+
 /** Compound annual growth across a series. Null unless both ends are positive. */
 export function cagr(series) {
   if (!series || series.length < 2) return null;
@@ -215,7 +227,7 @@ export function dcfPerShare(f) {
   const shares = sharesPoint?.value;
   if (!(fcf0 > 0) || !(shares > 0)) return null;
 
-  const growth = clamp(cagr(f.annualTotalRevenue) ?? 0.05, 0, MAX_STAGE1_GROWTH);
+  const growth = clamp(cagr(revenueSeries(f)) ?? 0.05, 0, MAX_STAGE1_GROWTH);
   const enterprise = presentValueOfGrowingFlow(fcf0, growth);
 
   const debt = mostRecent(f.annualTotalDebt, f.quarterlyTotalDebt);
@@ -252,7 +264,7 @@ export function ddmPerShare(f) {
   const shares = sharesPoint?.value;
   if (!(div0 > 0) || !(shares > 0)) return null;
 
-  const growth = clamp(cagr(f.annualTotalRevenue) ?? 0.05, 0, MAX_STAGE1_GROWTH);
+  const growth = clamp(cagr(revenueSeries(f)) ?? 0.05, 0, MAX_STAGE1_GROWTH);
   const value = presentValueOfGrowingFlow(div0, growth);
 
   return {

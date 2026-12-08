@@ -8,7 +8,7 @@ import { test, describe } from 'node:test';
 
 import { buildDailyCounts, computeSeries, isStaleComparison } from './scrapers/yahoo.js';
 import { FALLBACK_TICKERS, IDX_TICKERS, DELISTED_TICKERS, getAllTickers } from './lib/tickers.js';
-import { dcfPerShare, residualIncomePerShare, isFinancial, median, trailingTwelveMonths, mostRecent, DISCOUNT_RATE, TERMINAL_GROWTH, perShareBasics, sectorMultiples, attachSectorValues, MIN_PEERS } from './scrapers/valuation.js';
+import { dcfPerShare, residualIncomePerShare, isFinancial, median, trailingTwelveMonths, mostRecent, DISCOUNT_RATE, TERMINAL_GROWTH, perShareBasics, sectorMultiples, attachSectorValues, MIN_PEERS, revenueSeries } from './scrapers/valuation.js';
 import { parseRssItems, mergeHeadlines, wibDateString, filterToday } from './scrapers/news.js';
 import { parseScoreResponse, buildPrompt, MAX_EVENTS } from './scrapers/sentiment.js';
 import { weeklyCloses, ma200wSnapshot, summarizeMa200w } from './scrapers/ma200w.js';
@@ -453,6 +453,24 @@ describe('valuation on trailing accounts', () => {
     strictEqual(v.basis, 'trailing');
     ok(Math.abs(v.roe - 0.2) < 1e-9, `ROE must come from the trailing year, got ${v.roe}`);
     ok(v.fairValue > 100, 'a 20% ROE against 13% required prices above book');
+  });
+});
+
+describe('revenueSeries — growth survives Yahoo dropping total revenue', () => {
+  test('operating revenue stands in when total revenue comes back empty', () => {
+    const op = annual(400, 484);
+    deepStrictEqual(revenueSeries({ annualTotalRevenue: [], annualOperatingRevenue: op }), op);
+  });
+
+  test('total revenue wins where Yahoo still serves it', () => {
+    const total = annual(500, 600);
+    deepStrictEqual(revenueSeries({ annualTotalRevenue: total, annualOperatingRevenue: annual(1, 2) }), total);
+  });
+
+  test('the DCF grows at the operating-revenue rate, not the 5% default', () => {
+    const base = { annualFreeCashFlow: annual(100, 100), annualOrdinarySharesNumber: annual(10, 10) };
+    const v = dcfPerShare({ ...base, annualTotalRevenue: [], annualOperatingRevenue: annual(400, 440) });
+    ok(Math.abs(v.growth - 0.10) < 1e-9, `10% operating-revenue growth, got ${v.growth}`);
   });
 });
 
