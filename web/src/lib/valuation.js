@@ -54,7 +54,7 @@ function renderIndex(ix, history) {
   worth.textContent = ix.worth != null ? ix.worth.toLocaleString('en-US') : '—';
   worth.className = 'tile-value ' + (ix.worthRatio >= 1 ? 'up' : 'down');
   if (ix.worth != null) {
-    $('index-worth-note').textContent = `${pct(ix.worthRatio - 1)} on the close, from the ${share(ix.coverage.worth)} of the index we can estimate`;
+    $('index-worth-note').textContent = `${pct(ix.worthRatio - 1)} on the close, from the ${share(ix.coverage.worth)} of the index with a DCF value`;
   }
   $('index-below').textContent = share(ix.belowWorth);
   $('index-loss').textContent = share(ix.lossShare, 1);
@@ -92,8 +92,8 @@ function renderSectors(ix) {
     ['P/E', '', 'The sector\'s market value over its earnings', true],
     ['P/BV', '', 'The sector\'s market value over its book value', true],
     ['Yield', '', 'Dividends paid over a year, on the sector\'s price', true],
-    ['vs price', 'Worth ', 'Our estimate of what its companies are worth, against what they cost', true],
-    ['Estimated', '', 'The share of the sector\'s weight the estimate of worth rests on', true],
+    ['vs price', 'DCF ', 'The discounted cash flow value of its companies, against what they cost', true],
+    ['Valued', '', 'The share of the sector\'s weight its DCF value rests on', true],
   ];
   for (const [text, wide, desc, num] of cols) {
     const th = document.createElement('th');
@@ -107,7 +107,7 @@ function renderSectors(ix) {
     th.append(text);
     th.title = desc;
     if (num) th.classList.add('num');
-    if (text === 'Estimated' || text === 'In IHSG' || text === 'Yield') th.classList.add('not-phone');
+    if (text === 'Valued' || text === 'In IHSG' || text === 'Yield') th.classList.add('not-phone');
     tr.appendChild(th);
   }
 
@@ -152,7 +152,7 @@ function renderSectors(ix) {
       return td;
     };
     const covered = s.coverage.worth >= MIN_WORTH_COVER && s.worthRatio != null;
-    const worthTitle = covered ? null : `Our estimate covers only ${share(s.coverage.worth)} of this sector`;
+    const worthTitle = covered ? null : `The DCF covers only ${share(s.coverage.worth)} of this sector`;
     r.append(
       name, weight,
       cell(times(s.pe), null, s.pe == null ? 'Its companies lose more than they earn' : null),
@@ -171,7 +171,7 @@ function renderSectors(ix) {
 
 // ══════════════  THE COMPANIES  ══════════════
 let metric = 'pe';
-// Worth past three times the price is usually a data problem (a share split
+// A DCF value past three times the price is usually a data problem (a share split
 // Yahoo hasn't adjusted, a one-off) before it is a bargain: flagged, not ranked.
 const CHECK_GAP = 2;
 const isCheck = d => d.gap != null && d.gap > CHECK_GAP;
@@ -189,11 +189,11 @@ function versus(v, m, kind) {
 }
 
 function worthLine(d) {
-  if (d.fairValue == null) return { value: 'not estimated', note: 'It loses money, has no free cash flow, or too little on file.' };
+  if (d.fairValue == null) return { value: 'no DCF', note: 'It loses money, has no free cash flow, or too little on file.' };
   const how = d.model === 'dcf'
-    ? `cash-flow estimate, growing ${(d.growth * 100).toFixed(1)}% a year`
-    : `excess-return estimate for a bank or insurer, ROE ${(d.roe * 100).toFixed(1)}%`;
-  if (d.fairValue <= 0) return { value: 'no value', note: `The ${how} comes to less than it owes.` };
+    ? `free cash flow growing ${(d.growth * 100).toFixed(1)}% a year`
+    : `excess-return model for a bank or insurer, ROE ${(d.roe * 100).toFixed(1)}%`;
+  if (d.fairValue <= 0) return { value: 'no value', note: `On ${how}, it comes to less than it owes.` };
   const n = Math.round(Math.abs(d.gap) * 100);
   const vs = d.gap >= 1 ? `${(d.gap + 1).toFixed(1)} times its price` : `${n}% ${d.gap >= 0 ? 'above' : 'below'} its price`;
   return { value: rupiah(d.fairValue), note: `${vs} · ${how}` };
@@ -213,7 +213,7 @@ function renderCard(d) {
     ['pe', 'P/E', d.eps < 0 ? 'loss' : times(d.pe), d.eps < 0 ? 'It lost money over the year.' : versus(d.pe, d.med?.pe, 'pe')],
     ['pb', 'P/BV', d.bvps < 0 ? 'negative' : times(d.pb, 2), d.bvps < 0 ? 'It owes more than it owns.' : versus(d.pb, d.med?.pb, 'pb')],
     ['dy', 'Dividend yield', d.dy == null ? '—' : d.dy === 0 ? 'none' : yieldOf(d.dy), d.dy === 0 ? 'Paid nothing over the year.' : versus(d.dy, d.med?.dy, 'yield')],
-    ['worth', 'Worth', worth.value, worth.note],
+    ['worth', 'DCF value', worth.value, worth.note],
   ];
   for (const [key, label, value, note] of lines) {
     const row = el('div', key === metric ? 'on' : null);
@@ -224,7 +224,7 @@ function renderCard(d) {
     figs.appendChild(row);
   }
   const flags = [];
-  if (isCheck(d)) flags.push('Worth over three times the price is usually a data problem, an unadjusted share split or a one-off, before it is a bargain.');
+  if (isCheck(d)) flags.push('A DCF value over three times the price is usually a data problem, an unadjusted share split or a one-off, before it is a bargain.');
   if (d.pe > 0 && d.pe < 4) flags.push('A P/E this low often comes from a one-off gain. Check the accounts.');
   if (d.dy > 0.15) flags.push('A yield this high is often a one-off: a special dividend, or two payments landing in one year. Check the dividend history.');
   card.replaceChildren(head, meta, figs, ...flags.map(f => el('p', 'cc-flag', f)), el('p', 'cc-asof', d.asOf ? `Accounts to ${longDate(d.asOf)}` : ''));
@@ -239,7 +239,7 @@ function renderReadout(d) {
     pe: () => (d.eps < 0 ? 'losing money' : `P/E ${times(d.pe)}${d.med?.pe ? `, sector ${times(d.med.pe)}` : ''}`),
     pb: () => `P/BV ${times(d.pb, 2)}${d.med?.pb ? `, sector ${times(d.med.pb, 2)}` : ''}`,
     dy: () => (d.dy === 0 ? 'pays nothing' : `yield ${yieldOf(d.dy)}${d.med?.dy ? `, sector ${yieldOf(d.med.dy)}` : ''}`),
-    worth: () => worthLine(d).value === 'no value' ? 'no value on our estimate' : `worth ${worthLine(d).value} against Rp${rupiah(d.price)}`,
+    worth: () => (d.fairValue == null ? 'no DCF value' : d.fairValue <= 0 ? 'no value on its DCF' : `DCF Rp${rupiah(d.fairValue)} against Rp${rupiah(d.price)}`),
   }[metric]();
   const b = document.createElement('b');
   b.textContent = d.ticker;
@@ -268,9 +268,9 @@ const COLS = [
     cls: d => (d.bvps < 0 ? 'td-faint' : null), title: d => versus(d.pb, d.med?.pb, 'pb') || '' },
   { key: 'dy', head: 'Yield', desc: 'Dividends paid over a year, on today\'s price', get: d => yieldOf(d.dy),
     title: d => versus(d.dy, d.med?.dy, 'yield') || '', phone: false },
-  { key: 'fairValue', head: 'Worth', desc: 'Our estimate of worth per share, rupiah', get: d => worthLine(d).value === 'not estimated' ? '—' : worthLine(d).value,
+  { key: 'fairValue', head: 'DCF', desc: 'Discounted cash flow value per share, rupiah', get: d => d.fairValue == null ? '—' : worthLine(d).value,
     cls: d => (d.fairValue != null && d.fairValue <= 0 ? 'td-faint' : null), title: d => worthLine(d).note, phone: false },
-  { key: 'upside', head: 'vs price', desc: 'How far the estimate sits above (+) or below (−) the price', get: d => isCheck(d) ? 'check' : d.fairValue != null && d.fairValue <= 0 ? '—' : pct(d.gap),
+  { key: 'upside', head: 'vs price', desc: 'How far the DCF value sits above (+) or below (−) the price', get: d => isCheck(d) ? 'check' : d.fairValue != null && d.fairValue <= 0 ? '—' : pct(d.gap),
     cls: d => (isCheck(d) ? 'td-faint' : tone(d.gap)), title: d => worthLine(d).note, sortValue: d => (isCheck(d) ? null : d.gap) },
 ];
 
