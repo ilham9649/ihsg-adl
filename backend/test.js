@@ -495,6 +495,20 @@ describe('perShareBasics — the inputs to P/E and P/BV', () => {
     const b = perShareBasics({ annualNetIncome: annual(-40), annualStockholdersEquity: annual(500), annualOrdinarySharesNumber: annual(10) });
     strictEqual(b.eps, -4);
     strictEqual(b.bvps, 50);
+    strictEqual(b.dps, 0);   // earnings on file, no dividend lines: paid nothing
+  });
+
+  test('dividends per share: four clean quarters, else the last full year, as a positive amount', () => {
+    const quarters = [
+      { date: '2025-09-30', value: -5 }, { date: '2025-12-31', value: 0 },
+      { date: '2026-03-31', value: 0 }, { date: '2026-06-30', value: -15 },
+    ];
+    const base = { annualNetIncome: annual(50), annualOrdinarySharesNumber: annual(10) };
+    strictEqual(perShareBasics({ ...base, quarterlyCashDividendsPaid: quarters, annualCashDividendsPaid: annual(-30) }).dps, 2);
+    // One payment a year leaves the quarterly series too thin: the year it is.
+    strictEqual(perShareBasics({ ...base, quarterlyCashDividendsPaid: [{ date: '2026-06-30', value: -15 }], annualCashDividendsPaid: annual(-30) }).dps, 3);
+    // No earnings and no dividends on file: unknown, not zero.
+    strictEqual(perShareBasics({ annualStockholdersEquity: annual(500), annualOrdinarySharesNumber: annual(10) }).dps, null);
   });
 
   test('no share count, no per-share figures', () => {
@@ -1515,7 +1529,8 @@ describe('indexValuation — the IHSG priced as one company', () => {
     // Book yield 0.6×0.5 + 0.3×1 + 0.1×1 = 0.7 → P/BV 1/0.7
     strictEqual(ix.pb, Math.round(100 / 0.7) / 100);
     strictEqual(ix.lossShare, 0.1);
-    deepStrictEqual(ix.coverage, { earnings: 1, book: 1, worth: 0.9 });
+    deepStrictEqual(ix.coverage, { earnings: 1, book: 1, dividends: 0, worth: 0.9 });
+    strictEqual(ix.dividendYield, null);  // no dividends on file at all
   });
 
   test('worth floors a negative estimate at zero and rests only on covered weight', () => {
@@ -1558,15 +1573,35 @@ describe('indexValuation — the IHSG priced as one company', () => {
   });
 });
 
+describe('dividend yield — sector median and the index', () => {
+  test('the sector median is over the companies that pay', () => {
+    const rows = [0.02, 0.04, 0.05, 0.06, 0.08].map(dy => ({ sector: 'Energy', pe: 5, pb: 1, dy }))
+      .concat([{ sector: 'Energy', pe: 5, pb: 1, dy: 0 }, { sector: 'Energy', pe: 5, pb: 1, dy: 0 }]);
+    const m = sectorMultiples(rows);
+    strictEqual(m.Energy.dy, 0.05);
+    strictEqual(m.Energy.nDy, 5);
+  });
+
+  test('the index yield weights each member, non-payers in at zero', () => {
+    const stocks = [['AAAA', 0, 0, 5000, 'X'], ['BBBB', 0, 0, 5000, 'X']];
+    const multiples = [{ ticker: 'AAAA', price: 100, eps: 10, bvps: 50, dps: 6 }, { ticker: 'BBBB', price: 100, eps: 10, bvps: 50, dps: 0 }];
+    const ix = indexValuation({ date: 'd', close: 1, stocks, rows: [], multiples });
+    strictEqual(ix.dividendYield, 0.03);
+    strictEqual(ix.coverage.dividends, 1);
+    strictEqual(ix.sectors[0].dividendYield, 0.03);
+  });
+});
+
 describe('mergeIndexHistory', () => {
   test('appends a new session in date order and replaces a re-run of the same one', () => {
     const h = [['2026-12-07', 5400, 9.5, 1.15, 1.1]];
-    const once = mergeIndexHistory(h, { date: '2026-12-08', close: 5352, pe: 9.4, pb: 1.14, worthRatio: 1.14 });
+    const once = mergeIndexHistory(h, { date: '2026-12-08', close: 5352, pe: 9.4, pb: 1.14, worthRatio: 1.14, dividendYield: 0.05 });
+    deepStrictEqual(once[1], ['2026-12-08', 5352, 9.4, 1.14, 1.14, 0.05]);
     deepStrictEqual(once.map(r => r[0]), ['2026-12-07', '2026-12-08']);
     const again = mergeIndexHistory(once, { date: '2026-12-08', close: 5352, pe: 9.3, pb: 1.14, worthRatio: 1.14 });
     strictEqual(again.length, 2);
     strictEqual(again[1][2], 9.3);
-    deepStrictEqual(mergeIndexHistory(null, { date: 'a', close: 1, pe: 2, pb: 3, worthRatio: 4 }), [['a', 1, 2, 3, 4]]);
+    deepStrictEqual(mergeIndexHistory(null, { date: 'a', close: 1, pe: 2, pb: 3, worthRatio: 4 }), [['a', 1, 2, 3, 4, null]]);
   });
 });
 
