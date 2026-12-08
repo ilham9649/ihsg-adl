@@ -2,11 +2,14 @@
 // Valuation — what the market costs.
 // The backend does the valuing (scrapers/valuation.js): each company's P/E,
 // P/BV and estimate of worth, and the IHSG priced as one company from them
-// (indexValuation). This page lays them out and filters the company table.
+// (indexValuation). This page lays them out: the index and its sectors, then
+// every company against its sector (explorer.js), with a card for the one
+// picked and the whole record as a folded table.
 // Every name and sector here comes from Yahoo, so all text is set as text.
 // ══════════════════════════════════════════════════════════════════
 import { getJson, setFreshness, setFreshnessError, debounce, longDate, sparkline } from './shared.js';
 import { dataTable } from './table.js';
+import { mount, METRICS } from './explorer.js';
 
 // Under half the sector's weight estimated, a sector's worth says more about
 // the few companies we could estimate than about the sector.
@@ -21,6 +24,7 @@ const rupiah = v => v == null ? '—' : Math.round(v).toLocaleString('en-US');
 const tone = v => v == null ? null : (v >= 0 ? 'td-positive' : 'td-negative');
 // A multiple: 9.4×, 1.14× for a book multiple, 1,240× once past meaning a decimal.
 const times = (v, dp = 1) => v == null ? '—' : (v >= 100 ? Math.round(v).toLocaleString('en-US') : v.toFixed(dp)) + '×';
+const yieldOf = (v, dp = 1) => v == null ? '—' : (v * 100).toFixed(dp) + '%';
 // "PT Semen Indonesia (Persero) Tbk" → "Semen Indonesia (Persero)", and
 // "Perusahaan Perseroan (Persero) PT Telekomunikasi Indonesia Tbk" →
 // "Telekomunikasi Indonesia": the legal form is on every name and pushes the
@@ -37,6 +41,8 @@ function renderIndex(ix, history) {
   $('index-pe-verdict').textContent = ix.pe != null ? `Rp${ix.pe.toFixed(1)} for each rupiah of a year's profit` : 'Its members lose more than they earn';
   $('index-close').textContent = ix.close?.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) ?? '—';
   $('index-yield').textContent = ix.pe > 0 ? (100 / ix.pe).toFixed(1) + '%' : '—';
+  // Absent on a reading written before dividends were read.
+  $('index-dy').textContent = yieldOf(ix.dividendYield);
   $('index-since').textContent = history.length > 1
     ? `${history.length} sessions from ${longDate(history[0][0])}`
     : `Since ${longDate(ix.date)}`;
@@ -85,6 +91,7 @@ function renderSectors(ix) {
     ['In IHSG', '', 'The sector\'s weight in the IHSG at the close', false],
     ['P/E', '', 'The sector\'s market value over its earnings', true],
     ['P/BV', '', 'The sector\'s market value over its book value', true],
+    ['Yield', '', 'Dividends paid over a year, on the sector\'s price', true],
     ['vs price', 'Worth ', 'Our estimate of what its companies are worth, against what they cost', true],
     ['Estimated', '', 'The share of the sector\'s weight the estimate of worth rests on', true],
   ];
@@ -100,7 +107,7 @@ function renderSectors(ix) {
     th.append(text);
     th.title = desc;
     if (num) th.classList.add('num');
-    if (text === 'Estimated' || text === 'In IHSG') th.classList.add('not-phone');
+    if (text === 'Estimated' || text === 'In IHSG' || text === 'Yield') th.classList.add('not-phone');
     tr.appendChild(th);
   }
 
@@ -150,6 +157,7 @@ function renderSectors(ix) {
       name, weight,
       cell(times(s.pe), null, s.pe == null ? 'Its companies lose more than they earn' : null),
       cell(times(s.pb, 2)),
+      cell(yieldOf(s.dividendYield), 'not-phone'),
       cell(covered ? pct(s.worthRatio - 1, 0) : '—', covered ? tone(s.worthRatio - 1) : null, worthTitle),
       cell(share(s.coverage.worth), 'not-phone'),
     );
@@ -162,18 +170,90 @@ function renderSectors(ix) {
 }
 
 // ══════════════  THE COMPANIES  ══════════════
-const describeWorth = d => {
-  if (d.fairValue == null) return 'No estimate: it loses money, has no free cash flow, or too little on file';
-  const how = d.model === 'dcf'
-    ? `Cash-flow estimate, growing ${(d.growth * 100).toFixed(1)}% a year for five years`
-    : `Excess-return estimate for a bank or insurer, return on equity ${(d.roe * 100).toFixed(1)}%`;
-  return d.fairValue <= 0 ? `${how}. Debt outweighs what the business is expected to make` : how;
-};
-const sectorNote = (d, key, label) => {
-  const m = d.sectorMedian?.[key];
-  return m ? `${d.sector} median ${label} ${times(m, key === 'pb' ? 2 : 1)}` : 'Too few companies in its sector for a median';
-};
+let metric = 'pe';
+// Worth past three times the price is usually a data problem (a share split
+// Yahoo hasn't adjusted, a one-off) before it is a bargain: flagged, not ranked.
+const CHECK_GAP = 2;
+const isCheck = d => d.gap != null && d.gap > CHECK_GAP;
 
+// How a figure sits against its sector's median, in words.
+function versus(v, m, kind) {
+  if (v == null || !(v > 0) || !m) return null;
+  const r = v / m - 1, n = Math.round(Math.abs(r) * 100);
+  const median = kind === 'yield' ? yieldOf(m) : times(m, kind === 'pb' ? 2 : 1);
+  if (n === 0) return `at its sector's median, ${median}`;
+  // Past double, a multiple reads better than a percentage ("6.1 times", not "508% more").
+  const big = r >= 1 ? `${(r + 1).toFixed(1)} times` : null;
+  if (kind === 'yield') return big ? `pays ${big} its sector's median payer, ${median}` : `pays ${n}% ${r > 0 ? 'more' : 'less'} than its sector's median payer, ${median}`;
+  return big ? `${big} its sector's median, ${median}` : `${n}% ${r > 0 ? 'above' : 'below'} its sector's median, ${median}`;
+}
+
+function worthLine(d) {
+  if (d.fairValue == null) return { value: 'not estimated', note: 'It loses money, has no free cash flow, or too little on file.' };
+  const how = d.model === 'dcf'
+    ? `cash-flow estimate, growing ${(d.growth * 100).toFixed(1)}% a year`
+    : `excess-return estimate for a bank or insurer, ROE ${(d.roe * 100).toFixed(1)}%`;
+  if (d.fairValue <= 0) return { value: 'no value', note: `The ${how} comes to less than it owes.` };
+  const n = Math.round(Math.abs(d.gap) * 100);
+  const vs = d.gap >= 1 ? `${(d.gap + 1).toFixed(1)} times its price` : `${n}% ${d.gap >= 0 ? 'above' : 'below'} its price`;
+  return { value: rupiah(d.fairValue), note: `${vs} · ${how}` };
+}
+
+// The card for the company picked: its four figures, each against its sector.
+function renderCard(d) {
+  const card = $('company-card');
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
+  if (!d) { card.replaceChildren(el('p', 'cc-empty', 'Pick a company in the chart, or search for one above.')); return; }
+  const head = el('div', 'cc-head');
+  head.append(el('p', 'cc-code', d.ticker), el('h3', 'cc-name', shortName(d.name)));
+  const meta = el('p', 'cc-meta', [d.sector, d.weight != null ? `${d.weight.toFixed(2)}% of the IHSG` : 'not in the IHSG', `Rp${rupiah(d.price)}`].filter(Boolean).join(' · '));
+  const figs = el('dl', 'cc-figs');
+  const worth = worthLine(d);
+  const lines = [
+    ['pe', 'P/E', d.eps < 0 ? 'loss' : times(d.pe), d.eps < 0 ? 'It lost money over the year.' : versus(d.pe, d.med?.pe, 'pe')],
+    ['pb', 'P/BV', d.bvps < 0 ? 'negative' : times(d.pb, 2), d.bvps < 0 ? 'It owes more than it owns.' : versus(d.pb, d.med?.pb, 'pb')],
+    ['dy', 'Dividend yield', d.dy == null ? '—' : d.dy === 0 ? 'none' : yieldOf(d.dy), d.dy === 0 ? 'Paid nothing over the year.' : versus(d.dy, d.med?.dy, 'yield')],
+    ['worth', 'Worth', worth.value, worth.note],
+  ];
+  for (const [key, label, value, note] of lines) {
+    const row = el('div', key === metric ? 'on' : null);
+    const dd = el('dd');
+    dd.append(el('b', null, value));
+    if (note) dd.append(el('span', null, note));
+    row.append(el('dt', null, label), dd);
+    figs.appendChild(row);
+  }
+  const flags = [];
+  if (isCheck(d)) flags.push('Worth over three times the price is usually a data problem, an unadjusted share split or a one-off, before it is a bargain.');
+  if (d.pe > 0 && d.pe < 4) flags.push('A P/E this low often comes from a one-off gain. Check the accounts.');
+  if (d.dy > 0.15) flags.push('A yield this high is often a one-off: a special dividend, or two payments landing in one year. Check the dividend history.');
+  card.replaceChildren(head, meta, figs, ...flags.map(f => el('p', 'cc-flag', f)), el('p', 'cc-asof', d.asOf ? `Accounts to ${longDate(d.asOf)}` : ''));
+}
+
+// One line above the chart for the dot under the pointer (or the one picked).
+function renderReadout(d) {
+  const out = $('bx-readout');
+  if (!d) { out.textContent = 'Hover or tap a dot to read its company.'; return; }
+  const m = METRICS[metric];
+  const fig = {
+    pe: () => (d.eps < 0 ? 'losing money' : `P/E ${times(d.pe)}${d.med?.pe ? `, sector ${times(d.med.pe)}` : ''}`),
+    pb: () => `P/BV ${times(d.pb, 2)}${d.med?.pb ? `, sector ${times(d.med.pb, 2)}` : ''}`,
+    dy: () => (d.dy === 0 ? 'pays nothing' : `yield ${yieldOf(d.dy)}${d.med?.dy ? `, sector ${yieldOf(d.med.dy)}` : ''}`),
+    worth: () => worthLine(d).value === 'no value' ? 'no value on our estimate' : `worth ${worthLine(d).value} against Rp${rupiah(d.price)}`,
+  }[metric]();
+  const b = document.createElement('b');
+  b.textContent = d.ticker;
+  out.replaceChildren(b, ` ${shortName(d.name)} · ${fig}`);
+  out.title = m.caption;
+}
+
+let picked = null;
+const explorer = mount($('bx-svg'), {
+  onSelect: d => { picked = d; renderCard(d); renderReadout(d); },
+  onHover: d => renderReadout(d || picked),
+});
+
+// ── The whole record, folded away ──
 const COLS = [
   { key: 'ticker', head: 'Code', desc: 'IDX ticker', get: d => d.ticker, num: false,
     title: d => [d.name, d.asOf && `accounts to ${d.asOf}`].filter(Boolean).join(' · ') },
@@ -181,18 +261,17 @@ const COLS = [
   { key: 'sector', head: 'Sector', desc: 'Yahoo Finance sector', get: d => d.sector || '—', num: false, phone: false },
   { key: 'weight', head: 'In IHSG', desc: 'Share of the IHSG at the close; blank if it is not in the index', get: d => d.weight == null ? '—' : d.weight.toFixed(2) + '%', phone: false },
   { key: 'price', head: 'Price', desc: 'Latest close, rupiah', get: d => rupiah(d.price) },
-  // A loss has no P/E (pe is null), so it sorts with the blanks, last either
-  // way: sorting for the cheapest earnings must not open on loss-makers.
+  // A loss has no P/E (pe is null), so it sorts with the blanks, last either way.
   { key: 'pe', head: 'P/E', desc: 'Price over a year\'s earnings per share', get: d => d.eps < 0 ? 'loss' : times(d.pe),
-    cls: d => (d.eps < 0 ? 'td-faint' : null), title: d => sectorNote(d, 'pe', 'P/E') },
+    cls: d => (d.eps < 0 ? 'td-faint' : null), title: d => versus(d.pe, d.med?.pe, 'pe') || '' },
   { key: 'pb', head: 'P/BV', desc: 'Price over book value per share', get: d => d.bvps < 0 ? 'neg. book' : times(d.pb, 2),
-    cls: d => (d.bvps < 0 ? 'td-faint' : null), title: d => sectorNote(d, 'pb', 'P/BV') },
-  // On a phone the gap says it; the rupiah figure stays on wider screens.
-  { key: 'fairValue', head: 'Worth', desc: 'Our estimate of worth per share, rupiah', get: d => d.fairValue == null ? '—' : d.fairValue <= 0 ? 'nil' : rupiah(d.fairValue),
-    title: describeWorth, phone: false },
-  // Worth floored at nil, as in the index: a shareholder can lose the price, no more.
-  { key: 'upside', head: 'vs price', desc: 'How far the estimate sits above (+) or below (−) the price', get: d => pct(d.gap),
-    cls: d => tone(d.gap), title: describeWorth, sortValue: d => d.gap },
+    cls: d => (d.bvps < 0 ? 'td-faint' : null), title: d => versus(d.pb, d.med?.pb, 'pb') || '' },
+  { key: 'dy', head: 'Yield', desc: 'Dividends paid over a year, on today\'s price', get: d => yieldOf(d.dy),
+    title: d => versus(d.dy, d.med?.dy, 'yield') || '', phone: false },
+  { key: 'fairValue', head: 'Worth', desc: 'Our estimate of worth per share, rupiah', get: d => worthLine(d).value === 'not estimated' ? '—' : worthLine(d).value,
+    cls: d => (d.fairValue != null && d.fairValue <= 0 ? 'td-faint' : null), title: d => worthLine(d).note, phone: false },
+  { key: 'upside', head: 'vs price', desc: 'How far the estimate sits above (+) or below (−) the price', get: d => isCheck(d) ? 'check' : d.fairValue != null && d.fairValue <= 0 ? '—' : pct(d.gap),
+    cls: d => (isCheck(d) ? 'td-faint' : tone(d.gap)), title: d => worthLine(d).note, sortValue: d => (isCheck(d) ? null : d.gap) },
 ];
 
 const table = dataTable({
@@ -200,13 +279,27 @@ const table = dataTable({
   count: $('row-count'), more: $('row-more'), noun: ['company', 'companies'],
 });
 
+let sectorOrder = [];
 function applyFilters() {
   const sector = $('sector-select').value;
   const query = $('search-input').value.trim().toLowerCase();
   const matches = r => (!sector || r.sector === sector)
     && (!query || r.ticker.toLowerCase().includes(query) || (r.name || '').toLowerCase().includes(query));
   table.render(companies.filter(matches), { reset: true });
+  explorer.draw(companies, { metric, sectors: sectorOrder, sector, query });
   for (const b of document.querySelectorAll('.sector-pick')) b.setAttribute('aria-pressed', String(b.dataset.sector === sector));
+  // A ticker typed in full picks its company.
+  const exact = query && companies.find(c => c.ticker.toLowerCase() === query && (!sector || c.sector === sector));
+  if (exact) explorer.select(exact.ticker);
+}
+
+function setMetric(key) {
+  metric = key;
+  for (const b of document.querySelectorAll('#metric button')) b.setAttribute('aria-pressed', String(b.dataset.metric === key));
+  $('metric-caption').textContent = METRICS[key].caption;
+  applyFilters();
+  renderCard(picked);
+  renderReadout(picked);
 }
 
 function pickSector(sector, scroll) {
@@ -223,18 +316,17 @@ function joinCompanies(payload, weights) {
   const byCode = new Map();
   for (const m of payload.multiples?.rows || []) byCode.set(m.ticker, { ...m });
   for (const v of payload.data || []) byCode.set(v.ticker, { ...byCode.get(v.ticker), ...v });
-  return [...byCode.values()].map(r => ({
+  return [...byCode.values()].filter(r => r.sector).map(r => ({
     ...r,
     weight: weights[r.ticker] ?? null,
-    sectorMedian: medians[r.sector] || null,
+    med: medians[r.sector] || null,
     gap: r.fairValue == null || !(r.price > 0) ? null : Math.max(0, r.fairValue) / r.price - 1,
   }));
 }
 
 function fillSectorSelect() {
   const select = $('sector-select');
-  const names = [...new Set(companies.map(c => c.sector).filter(Boolean))].sort();
-  for (const n of names) {
+  for (const n of [...sectorOrder].sort()) {
     const o = document.createElement('option');
     o.value = n;
     o.textContent = n;
@@ -252,6 +344,9 @@ async function load() {
     if (!payload.success || !payload.data?.length) { setFreshness(null); showEmpty('No valuations on record yet.'); return; }
     const ix = payload.index;
     companies = joinCompanies(payload, ix?.weights || {});
+    // Sectors in the index's order (heaviest first), then any it lacks.
+    const named = [...new Set(companies.map(c => c.sector))];
+    sectorOrder = [...(ix?.sectors || []).map(s => s.sector).filter(s => named.includes(s)), ...named.filter(s => !ix?.sectors?.some(x => x.sector === s)).sort()];
     $('company-count').textContent = companies.length.toLocaleString('en-US');
     $('valued-count').textContent = payload.data.length.toLocaleString('en-US');
     // Valuations move when companies file, but the job runs nightly: a stamp
@@ -263,8 +358,15 @@ async function load() {
       showEmpty('The index figures arrive with the next nightly valuation run.');
       $('sector-table').closest('.figure').hidden = true;
     }
+    // Dividend yields arrive with the first valuation run that reads them.
+    const dyButton = document.querySelector('#metric [data-metric="dy"]');
+    dyButton.disabled = !companies.some(c => c.dy != null);
+    if (dyButton.disabled) dyButton.title = 'Arrives with the next nightly valuation run';
     fillSectorSelect();
     applyFilters();
+    // Open on the index's heaviest member, so the card shows what it holds.
+    const first = companies.filter(c => c.weight != null).sort((a, b) => b.weight - a.weight)[0] || companies[0];
+    if (first) explorer.select(first.ticker);
   } catch (err) {
     console.error('Failed to load valuations:', err);
     setFreshnessError(err.message);
@@ -272,6 +374,7 @@ async function load() {
   }
 }
 
+for (const b of document.querySelectorAll('#metric button')) b.addEventListener('click', () => { if (!b.disabled) setMetric(b.dataset.metric); });
 $('sector-select').addEventListener('change', applyFilters);
 $('search-input').addEventListener('input', debounce(applyFilters, 150));
 

@@ -385,9 +385,19 @@ export function perShareBasics(f) {
   const eps = netIncome != null ? netIncome / shares : null;
   const bvps = equityPoint?.value != null ? equityPoint.value / shares : null;
   if (eps == null && bvps == null) return null;
+  // Dividends paid over the last year: four clean quarters, else the last full
+  // year (most IDX companies pay once a year, so the quarterly series is often
+  // too thin). Yahoo files payments as outflows, negative. A company with
+  // earnings on file and no dividend lines at all paid nothing.
+  const ttmDividends = trailingTwelveMonths(f.quarterlyCashDividendsPaid);
+  const annualDividends = latest(f.annualCashDividendsPaid);
+  const dividends = ttmDividends ? Math.abs(ttmDividends.value)
+    : annualDividends != null ? Math.abs(annualDividends)
+      : netIncome != null ? 0 : null;
   return {
     eps,
     bvps,
+    dps: dividends != null ? dividends / shares : null,
     asOf: ttmIncome ? ttmIncome.date : (mostRecent(f.annualNetIncome)?.date || equityPoint?.date || null),
   };
 }
@@ -409,18 +419,22 @@ export function sectorMultiples(rows) {
   const by = new Map();
   for (const r of rows) {
     if (!r.sector) continue;
-    if (!by.has(r.sector)) by.set(r.sector, { pe: [], pb: [] });
+    if (!by.has(r.sector)) by.set(r.sector, { pe: [], pb: [], dy: [] });
     const g = by.get(r.sector);
     if (r.pe > 0) g.pe.push(r.pe);
     if (r.pb > 0) g.pb.push(r.pb);
+    // Over the companies that pay: a sector of non-payers has no yield to beat.
+    if (r.dy > 0) g.dy.push(r.dy);
   }
   const out = {};
   for (const [sector, g] of by) {
     out[sector] = {
       pe: g.pe.length >= MIN_PEERS ? Math.round(middle(g.pe) * 100) / 100 : null,
       pb: g.pb.length >= MIN_PEERS ? Math.round(middle(g.pb) * 100) / 100 : null,
+      dy: g.dy.length >= MIN_PEERS ? Math.round(middle(g.dy) * 1e4) / 1e4 : null,
       nPe: g.pe.length,
       nPb: g.pb.length,
+      nDy: g.dy.length,
     };
   }
   return out;
@@ -470,7 +484,7 @@ export function attachSectorValues(rows, sectors) {
 export function indexValuation({ date, close, stocks, rows, multiples }) {
   const perShare = new Map(multiples.map(m => [m.ticker, m]));
   const worth = new Map(rows.map(r => [r.ticker, r]));
-  const blank = () => ({ w: 0, eW: 0, eY: 0, bW: 0, bY: 0, fW: 0, fY: 0, below: 0, loss: 0 });
+  const blank = () => ({ w: 0, eW: 0, eY: 0, bW: 0, bY: 0, dW: 0, dY: 0, fW: 0, fY: 0, below: 0, loss: 0 });
   const total = blank();
   const bySector = new Map();
   const weights = {};
@@ -488,6 +502,7 @@ export function indexValuation({ date, close, stocks, rows, multiples }) {
       g.w += w;
       if (m?.price > 0 && m.eps != null) { g.eW += w; g.eY += w * m.eps / m.price; if (m.eps < 0) g.loss += w; }
       if (m?.price > 0 && m.bvps != null) { g.bW += w; g.bY += w * m.bvps / m.price; }
+      if (m?.price > 0 && m.dps != null) { g.dW += w; g.dY += w * m.dps / m.price; }
       if (v?.price > 0 && v.fairValue != null) { g.fW += w; g.fY += w * Math.max(0, v.fairValue) / v.price; if (v.fairValue > v.price) g.below += w; }
     }
   }
@@ -499,8 +514,10 @@ export function indexValuation({ date, close, stocks, rows, multiples }) {
     weight: r4(g.w / total.w),
     pe: g.eY > 0 ? r2(g.eW / g.eY) : null,
     pb: g.bY > 0 ? r2(g.bW / g.bY) : null,
+    // A yield is already per rupiah of price, so it averages straight.
+    dividendYield: g.dW > 0 ? r4(g.dY / g.dW) : null,
     worthRatio: g.fW > 0 ? r4(g.fY / g.fW) : null,
-    coverage: { earnings: r4(g.eW / g.w), book: r4(g.bW / g.w), worth: r4(g.fW / g.w) },
+    coverage: { earnings: r4(g.eW / g.w), book: r4(g.bW / g.w), dividends: r4(g.dW / g.w), worth: r4(g.fW / g.w) },
     belowWorth: g.fW > 0 ? r4(g.below / g.fW) : null,
     lossShare: r4(g.loss / g.w),
   });
@@ -519,11 +536,12 @@ export function indexValuation({ date, close, stocks, rows, multiples }) {
 
 /**
  * Today's reading into the stored history: one compact row per session
- * ([date, close, pe, pb, worthRatio]), oldest first. A second run on the same
+ * ([date, close, pe, pb, worthRatio, dividendYield]), oldest first; rows
+ * written before the yield existed end at worthRatio. A second run on the same
  * session (a weekend night, a manual refresh) replaces that session's row.
  */
 export function mergeIndexHistory(history, index) {
-  const row = [index.date, index.close, index.pe, index.pb, index.worthRatio];
+  const row = [index.date, index.close, index.pe, index.pb, index.worthRatio, index.dividendYield ?? null];
   return [...(history || []).filter(h => h[0] !== index.date), row].sort((a, b) => (a[0] < b[0] ? -1 : 1));
 }
 
@@ -586,6 +604,7 @@ export async function valuateTicker(ticker, { sectors = null, multiples = null }
   if (multiples && basics) {
     const eps = basics.eps != null ? basics.eps * fxRate : null;
     const bvps = basics.bvps != null ? basics.bvps * fxRate : null;
+    const dps = basics.dps != null ? basics.dps * fxRate : null;
     const pe = eps > 0 ? price / eps : null;
     const pb = bvps > 0 ? price / bvps : null;
     // Kept whenever either figure is known, even with neither ratio positive:
@@ -598,8 +617,11 @@ export async function valuateTicker(ticker, { sectors = null, multiples = null }
         price,
         eps: eps != null ? Math.round(eps * 100) / 100 : null,
         bvps: bvps != null ? Math.round(bvps * 100) / 100 : null,
+        dps: dps != null ? Math.round(dps * 100) / 100 : null,
         pe: pe != null ? Math.round(pe * 100) / 100 : null,
         pb: pb != null ? Math.round(pb * 100) / 100 : null,
+        // Dividend yield: what a year's dividends pay on today's price.
+        dy: dps != null ? Math.round(dps / price * 1e4) / 1e4 : null,
         asOf: basics.asOf,
       });
     }

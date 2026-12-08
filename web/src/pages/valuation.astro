@@ -23,7 +23,8 @@ import '../styles/valuation.css';
         <dl class="hero-meta">
           <div><dt>IHSG close</dt><dd id="index-close">—</dd></div>
           <div><dt>Earnings yield</dt><dd id="index-yield">—</dd></div>
-          <div class="wide"><dt>Recorded</dt><dd id="index-since">—</dd></div>
+          <div><dt>Dividend yield</dt><dd id="index-dy">—</dd></div>
+          <div><dt>Recorded</dt><dd id="index-since">—</dd></div>
         </dl>
       </div>
       <div class="tiles">
@@ -72,15 +73,50 @@ import '../styles/valuation.css';
     <section class="figure" aria-labelledby="companies-title">
       <div class="figure-head">
         <span class="figure-no">Fig. II</span>
-        <h2 id="companies-title">Company by company</h2>
+        <h2 id="companies-title">Every company against its sector</h2>
       </div>
-      <div class="table-tools">
-        <p class="figure-dek flush">The index's heaviest members first. Click a heading to sort by it. A P/E or P/BV
-          names its sector's median when you hover it.</p>
-        <span class="table-count" id="row-count"></span>
+      <p class="figure-dek">One dot per company, in its sector's row. Left of the line it costs less than the sector's
+        median, right of it more; the bigger the dot, the more of the IHSG it is. Tap one to read it.</p>
+      <div class="bx-controls">
+        <div class="segmented" id="metric" role="group" aria-label="Compare by">
+          <button type="button" data-metric="pe" aria-pressed="true">P/E</button>
+          <button type="button" data-metric="pb" aria-pressed="false">P/BV</button>
+          <button type="button" data-metric="dy" aria-pressed="false">Dividend yield</button>
+          <button type="button" data-metric="worth" aria-pressed="false">Worth</button>
+        </div>
+        <p class="bx-caption" id="metric-caption">Its P/E against its sector's median P/E</p>
       </div>
-      <div class="table-wrap"><table id="data-table" class="data-table"></table></div>
-      <div class="table-more"><button type="button" class="btn" id="row-more" hidden>Show all</button></div>
+      <div class="bx-layout">
+        <div class="bx-chart">
+          <p class="bx-readout" id="bx-readout" aria-live="polite">Reading the record…</p>
+          <svg id="bx-svg" class="bx-svg" tabindex="0" role="img" aria-labelledby="bx-alt"></svg>
+          <p id="bx-alt" class="visually-hidden">Every listed company placed against its sector's median. Use the
+            arrow keys to move between companies, or the table below for every figure.</p>
+        </div>
+        <aside class="company-card" id="company-card" aria-live="polite" aria-label="The company picked"></aside>
+      </div>
+      <details class="how">
+        <summary>How to read this</summary>
+        <p>Each step from the centre line is a doubling: one step left is half the sector's P/E (or P/BV), two steps a
+          quarter. For dividend yield the scale turns over, because a higher yield is the cheaper share: one step left
+          pays twice the sector's yield. <b>Worth</b> is measured against the company's own price, not its sector: one
+          step left, our estimate is twice what it costs.</p>
+        <p>The median is the middle company's figure, so a small company counts as much as a large one. That is why it
+          differs from the sector's P/E in Fig. I, which is the sector's total value over its total earnings.</p>
+        <p>Companies past four times either way are counted at the row's end; a hollow dot is one of them, shown because
+          you picked or searched for it. Companies with no place on a measure (losing money, paying
+          nothing, no estimate) are counted beside their sector. Being cheap against your sector is not the same as
+          being cheap: a whole sector can be dear at once, and a very low figure is often a one-off in the accounts.</p>
+      </details>
+      <details class="table-view">
+        <summary>Every company as a table</summary>
+        <div class="table-tools">
+          <p class="figure-dek flush">The index's heaviest members first. Click a heading to sort by it.</p>
+          <span class="table-count" id="row-count"></span>
+        </div>
+        <div class="table-wrap"><table id="data-table" class="data-table"></table></div>
+        <div class="table-more"><button type="button" class="btn" id="row-more" hidden>Show all</button></div>
+      </details>
     </section>
 
     <section class="figure" aria-labelledby="method-title">
@@ -94,6 +130,8 @@ import '../styles/valuation.css';
         <div><dt>Earnings</dt><dd>The <b>last four quarters</b> where a company files them cleanly, the last full
           <b>financial year</b> otherwise. A one-off gain counts in full, so check a very low P/E against the accounts.</dd></div>
         <div><dt>Book</dt><dd>Shareholders' equity from the <b>latest balance sheet</b>, over the shares then on issue.</dd></div>
+        <div><dt>Dividends</dt><dd>Cash paid out over the <b>last four quarters</b> where filed cleanly, the <b>last full
+          year</b> otherwise, over today's price. Most IDX companies pay once a year.</dd></div>
         <div><dt>Worth</dt><dd>Future cash discounted at <b>13%</b> a year: five years at the company's own growth rate,
           then <b>4%</b> for ever. One rate for every company, which treats a utility and a mining junior as equally
           risky. They are not.</dd></div>
