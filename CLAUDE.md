@@ -50,7 +50,7 @@ LEDGER_API_DIR=/tmp/ledger-api npm run dev   # local, against saved API JSON (se
 
 > **CSP is `script-src 'self'`.** Keep scripts as bundled `<script src="../lib/…">` in pages; never add `<script is:inline>` or inline event handlers — they would be blocked in production. Astro would also inline any bundled script under 4KB on its own; `vite.build.assetsInlineLimit: 0` in `astro.config.mjs` stops that, and `npm run build` ends with `scripts/check-csp.mjs`, which fails on any inline script. `npm run dev` serves scripts as files either way, so a blocked script only shows in a build.
 
-Design: **refined editorial** — Fraunces / Newsreader / JetBrains Mono on paper and ink, green up / red down, full-width figures with the prose folded away. Keep new pages in that system rather than inventing per-page styles.
+Design: **refined editorial** — Fraunces / Newsreader / JetBrains Mono on paper and ink, green up / red down, full-width figures with the prose folded away. Keep new pages in that system rather than inventing per-page styles. No eyebrow label above a page's `<h1>`: what the page counted goes in a `.page-meta` line under the standfirst. A legend chip's series colour goes in `--sw` (it marks the swatch; the words stay ink), never `color`. No inline `style=""` for layout: add a class to `global.css`.
 
 ### Package Lambda for deployment
 ```bash

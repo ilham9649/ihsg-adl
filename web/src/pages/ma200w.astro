@@ -7,11 +7,11 @@ import Figure from '../components/Figure.astro';
 
   <div class="wrap">
     <header class="page-head">
-      <div class="kicker">Trend Line · <span id="universe-count">—</span> stocks with a 200-week line</div>
       <h1>Who's testing their 200-week average</h1>
       <p class="dek">A stock's 200-week average — its price over roughly the last 3.8 years — is a slow line long-term
         holders watch as support. This page counts how many stocks sit right at their own line, and how many have
         broken below it.</p>
+      <p class="page-meta"><b id="universe-count">—</b> stocks with a 200-week line</p>
     </header>
 
     <section class="hero" aria-label="Latest reading">
@@ -46,7 +46,7 @@ import Figure from '../components/Figure.astro';
          than beside the stock table and its filters. -->
     <details class="how numbers">
       <summary>Show the numbers, day by day</summary>
-      <div class="table-tools" style="margin-top:14px">
+      <div class="table-tools spaced">
         <input type="search" id="trend-date-filter" class="search" placeholder="Find a day — 2026-03…" aria-label="Filter the daily record by date">
         <span class="table-count" id="trend-count"></span>
       </div>
@@ -56,13 +56,13 @@ import Figure from '../components/Figure.astro';
 
     <Figure no="Fig. III" title="Where every stock sits"
       dek="Each bar counts the stocks in a 5% band of distance from their own line. Gold is the ±5% band this page calls near.">
-      <div class="spread-readout" style="display:flex; gap:14px; align-items:baseline; min-height:2.4em; padding-bottom:10px; border-bottom:1px solid var(--rule-soft)">
-        <span class="kicker" id="hist-label" style="color:var(--ink-faint)">Distribution</span>
-        <span id="hist-readout" style="font: 400 1.15rem/1.3 var(--display)">Hover a bar to read it.</span>
+      <div class="readout-line">
+        <span class="kicker" id="hist-label">Distribution</span>
+        <span id="hist-readout">Hover a bar to read it.</span>
       </div>
-      <svg id="hist" viewBox="0 0 1000 220" preserveAspectRatio="none" role="img" aria-labelledby="hist-alt" style="display:block;width:100%;height:220px;margin-top:12px;touch-action:pan-y"></svg>
+      <svg id="hist" class="hist" viewBox="0 0 1000 220" preserveAspectRatio="none" role="img" aria-labelledby="hist-alt"></svg>
       <p id="hist-alt" class="visually-hidden"></p>
-      <div id="hist-axis" style="position:relative;height:1.6rem;font:500 .7rem/1 var(--mono);color:var(--ink-soft)" aria-hidden="true"></div>
+      <div id="hist-axis" class="hist-axis" aria-hidden="true"></div>
       <Fragment slot="how">
         <p>Distance is the latest close against the stock's own 200-week average: −20% means 20% below its line.
           Everything beyond +150% is folded into the last bar. Sitting near a 200-week average has no fixed meaning by
@@ -92,7 +92,7 @@ import Figure from '../components/Figure.astro';
         <h2 id="stocks-title">Closest to their line</h2>
       </div>
       <div class="table-tools">
-        <p class="figure-dek" style="margin:0">Every stock with a 200-week average, nearest its line first, whichever side.
+        <p class="figure-dek flush">Every stock with a 200-week average, nearest its line first, whichever side.
           The filters above narrow this table.</p>
         <span class="table-count" id="row-count"></span>
       </div>

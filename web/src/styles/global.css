@@ -42,8 +42,13 @@ body {
   font-optical-sizing: auto;
   -webkit-font-smoothing: antialiased;
 }
-a { color: inherit; }
+a { color: inherit; text-underline-offset: .18em; text-decoration-thickness: 1px; }
 button, input, select { font: inherit; color: inherit; }
+input { caret-color: var(--ink); color-scheme: light; accent-color: var(--ink); }
+::placeholder { color: var(--ink-faint); opacity: 1; }
+::selection { background: color-mix(in srgb, var(--gold) 24%, transparent); color: var(--ink); }
+h1, h2, h3 { text-wrap: balance; }
+p { text-wrap: pretty; }
 [hidden] { display: none !important; }
 .wrap { max-width: var(--measure); margin: 0 auto; padding: 0 var(--gutter); }
 .num, .mono { font-family: var(--mono); font-feature-settings: 'tnum' 1; }
@@ -54,6 +59,14 @@ button, input, select { font: inherit; color: inherit; }
   clip: rect(0 0 0 0); white-space: nowrap;
 }
 :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+/* The skip link shows itself when a keyboard reaches it. */
+.skip-link:focus-visible {
+  position: fixed; left: var(--gutter); top: 10px; z-index: 100;
+  width: auto; height: auto; overflow: visible; clip: auto;
+  padding: 10px 14px; border-radius: var(--radius);
+  background: var(--ink); color: var(--paper);
+  font: 600 .8rem/1 var(--mono); text-decoration: none;
+}
 
 /* ── Site header: wordmark, sections, freshness ───────────── */
 .site-bar {
@@ -64,7 +77,7 @@ button, input, select { font: inherit; color: inherit; }
 }
 .site-bar .wrap {
   height: var(--bar-h);
-  display: flex; align-items: center; gap: 28px;
+  display: flex; align-items: center; gap: 20px;
 }
 .wordmark {
   font: 600 1.32rem/1 var(--display);
@@ -72,11 +85,17 @@ button, input, select { font: inherit; color: inherit; }
   text-decoration: none;
   white-space: nowrap;
 }
-.site-nav { display: flex; gap: 4px; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.site-nav { display: flex; gap: 0; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .site-nav::-webkit-scrollbar { display: none; }
+/* Whenever the sections overflow (a phone, or a narrow desktop window), fade
+   whichever edge has more behind it; nav.js sets the classes and centres the
+   current section on load. */
+.site-nav.more-right { -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); mask-image: linear-gradient(90deg, #000 85%, transparent); }
+.site-nav.more-left { -webkit-mask-image: linear-gradient(90deg, transparent, #000 15%); mask-image: linear-gradient(90deg, transparent, #000 15%); }
+.site-nav.more-left.more-right { -webkit-mask-image: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent); mask-image: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent); }
 .site-nav a {
   position: relative;
-  padding: 8px 12px;
+  padding: 8px 10px;
   font-size: .98rem;
   color: var(--ink-soft);
   text-decoration: none;
@@ -86,7 +105,7 @@ button, input, select { font: inherit; color: inherit; }
 .site-nav a:hover { color: var(--ink); background: var(--rule-soft); }
 .site-nav a[aria-current='page'] { color: var(--ink); font-weight: 600; }
 .site-nav a[aria-current='page']::after {
-  content: ''; position: absolute; left: 12px; right: 12px; bottom: -9px;
+  content: ''; position: absolute; left: 10px; right: 10px; bottom: -9px;
   height: 2px; background: var(--ink);
 }
 .freshness {
@@ -141,12 +160,19 @@ button, input, select { font: inherit; color: inherit; }
   color: var(--gold);
 }
 .page-head h1 {
-  margin: 12px 0 10px;
+  margin: 0 0 12px;
   font: 600 clamp(2rem, 4.4vw, 3.1rem)/1.06 var(--display);
   letter-spacing: -.02em;
   max-width: 22ch;
 }
 .page-head .dek { margin: 0; max-width: 62ch; color: var(--ink-soft); font-size: 1.12rem; }
+/* The dateline under the standfirst: what the page counted, in figures. */
+.page-meta {
+  margin: 14px 0 0;
+  font: 500 .76rem/1.4 var(--mono); letter-spacing: .02em;
+  color: var(--ink-soft);
+}
+.page-meta b { color: var(--ink); font-weight: 600; }
 
 /* ── Hero: the headline reading beside its supporting numbers ── */
 .hero {
@@ -171,6 +197,7 @@ button, input, select { font: inherit; color: inherit; }
 }
 .hero-meta dt { font: 500 .7rem/1.2 var(--mono); color: var(--ink-faint); text-transform: uppercase; letter-spacing: .08em; }
 .hero-meta dd { margin: 4px 0 0; font: 600 1.05rem/1.2 var(--mono); }
+.hero-meta .wide { grid-column: 1 / -1; }
 
 .tiles { display: grid; grid-template-columns: repeat(3, 1fr); }
 .tile {
@@ -225,9 +252,13 @@ button, input, select { font: inherit; color: inherit; }
   font: 500 .74rem/1 var(--mono); color: var(--ink-soft);
   cursor: pointer; user-select: none; background: var(--surface);
 }
+.legend-chip:hover { border-color: var(--ink-faint); color: var(--ink); }
 .legend-chip input { position: absolute; opacity: 0; pointer-events: none; }
-.legend-chip .sw { width: 14px; height: 3px; border-radius: 2px; background: currentColor; }
-.legend-chip:has(input:not(:checked)) { opacity: .45; background: transparent; }
+/* The series colour lives in --sw and marks only the swatch; the words stay ink. */
+.legend-chip .sw { width: 14px; height: 3px; border-radius: 2px; background: var(--sw, currentColor); }
+/* Off: dashed outline and a faded swatch, so the state never rests on opacity alone. */
+.legend-chip:has(input:not(:checked)) { background: transparent; border-style: dashed; color: var(--ink-faint); }
+.legend-chip:has(input:not(:checked)) .sw { opacity: .3; }
 .legend-chip:has(input:focus-visible) { outline: 2px solid var(--gold); outline-offset: 2px; }
 .legend-key { display: inline-flex; align-items: center; gap: 7px; font: 500 .74rem/1 var(--mono); color: var(--ink-soft); }
 .legend-key .sw { width: 14px; height: 3px; border-radius: 2px; }
@@ -305,6 +336,7 @@ button, input, select { font: inherit; color: inherit; }
 
 .tabs { display: inline-flex; gap: 2px; padding: 3px; background: var(--paper-deep); border-radius: 6px; }
 .tabs button { border: 0; background: none; cursor: pointer; padding: 5px 10px; border-radius: var(--radius); font: 500 .78rem/1 var(--mono); color: var(--ink-soft); }
+.tabs button:hover { color: var(--ink); }
 .tabs button[aria-pressed='true'] { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(26,23,20,.12); }
 
 /* ── Data table ───────────────────────────────────────────── */
@@ -398,11 +430,6 @@ button, input, select { font: inherit; color: inherit; }
   .link-btn { min-height: 44px; margin-top: 0; }
   .legend-chip { min-height: 44px; padding: 0 14px; }
   .how summary { min-height: 44px; display: flex; align-items: center; }
-  /* The section nav scrolls sideways; fade whichever edge has more behind it
-     (nav.js sets the classes and centres the current section on load). */
-  .site-nav.more-right { -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); mask-image: linear-gradient(90deg, #000 85%, transparent); }
-  .site-nav.more-left { -webkit-mask-image: linear-gradient(90deg, transparent, #000 15%); mask-image: linear-gradient(90deg, transparent, #000 15%); }
-  .site-nav.more-left.more-right { -webkit-mask-image: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent); mask-image: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent); }
 }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
 
@@ -436,8 +463,7 @@ button, input, select { font: inherit; color: inherit; }
 
 .notice {
   margin: 24px 0 0; padding: 14px 18px;
-  border: 1px solid color-mix(in srgb, var(--down) 35%, transparent);
-  border-left: 3px solid var(--down);
+  border: 1px solid color-mix(in srgb, var(--down) 45%, transparent);
   background: var(--down-wash); border-radius: var(--radius);
   font-size: 1rem; color: var(--ink);
 }
@@ -485,6 +511,7 @@ button, input, select { font: inherit; color: inherit; }
 .rot-q.improving { fill: rgba(63,81,112,.07); }
 .rot-q.weakening { fill: rgba(166,122,38,.08); }
 .rot-q.lagging { fill: rgba(176,57,44,.06); }
+.rot-qlabel, .rot-axlabel { paint-order: stroke; stroke: var(--paper); stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
 .rot-qlabel { font: 600 13px var(--mono); letter-spacing: .08em; text-transform: uppercase; fill: var(--ink-faint); }
 .rot-axis { stroke: rgba(26,23,20,.3); stroke-width: 1; stroke-dasharray: 4 4; }
 .rot-axlabel { font: 500 11px var(--mono); fill: var(--ink-faint); }
@@ -526,3 +553,15 @@ button, input, select { font: inherit; color: inherit; }
 .sentiment-events .event-impact { font-weight: 600; font-size: .95rem; text-align: right; }
 .sentiment-events .event-name { font: 500 1rem/1.35 var(--text); }
 .sentiment-events .event-why { margin-top: 2px; font: .9rem/1.4 var(--text); color: var(--ink-soft); }
+
+/* ── One-offs that were inline styles ─────────────────────── */
+/* A hero with one wide tile beside the lead (Sentiment's day in one line). */
+.tiles.single { grid-template-columns: 1fr; align-content: center; }
+.tiles.single .tile { border-bottom: 0; }
+.day-line { margin: 10px 0 0; max-width: 60ch; font: 400 1.3rem/1.4 var(--display); }
+/* Trend Line's histogram and its HTML axis. */
+.hist { display: block; width: 100%; height: 220px; touch-action: pan-y; }
+.hist-axis { position: relative; height: 1.6rem; font: 500 .7rem/1 var(--mono); color: var(--ink-soft); }
+.table-tools.spaced { margin-top: 14px; }
+.figure-dek.flush { margin: 0; }
+figure.bare { margin: 0; }
