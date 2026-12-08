@@ -20,10 +20,10 @@ const TILES = [
 
   <div class="wrap">
     <header class="page-head">
-      <div class="kicker">Breadth &amp; Momentum · <span id="universe-count">~950</span> stocks counted</div>
       <h1>How broad the market's move is</h1>
       <p class="dek">Breadth counts how <em>many</em> stocks rose, not how far the index moved. Above 50% the advance is broad;
         below it, a handful of heavyweights carry the index while the rest retreat.</p>
+      <p class="page-meta"><b id="universe-count">~950</b> stocks counted, every board of the IDX</p>
     </header>
 
     <section class="hero" aria-label="Latest session">
@@ -62,10 +62,10 @@ const TILES = [
     <Figure no="Fig. I" title="The breadth line" chart="adline"
       dek="The share of stocks that closed higher, one vote each — a bank worth billions and a micro-cap count the same. Above 50%, more rose than fell.">
       <Fragment slot="legend">
-        <label class="legend-chip" style="color:#2f6b4f"><input type="checkbox" data-key="pctAdvancingMA" checked><span class="sw"></span><span>20-day</span></label>
-        <label class="legend-chip" style="color:#a67a26"><input type="checkbox" data-key="pctAdvancingMA100" checked><span class="sw"></span><span>100-day</span></label>
-        <label class="legend-chip" style="color:#3f5170"><input type="checkbox" data-key="pctAdvancingMA200" checked><span class="sw"></span><span>200-day</span></label>
-        <label class="legend-chip" style="color:#8a8275"><input type="checkbox" data-key="daily" checked><span class="sw"></span><span>Daily</span></label>
+        <label class="legend-chip" style="--sw:#2f6b4f"><input type="checkbox" data-key="pctAdvancingMA" checked><span class="sw"></span><span>20-day</span></label>
+        <label class="legend-chip" style="--sw:#a67a26"><input type="checkbox" data-key="pctAdvancingMA100" checked><span class="sw"></span><span>100-day</span></label>
+        <label class="legend-chip" style="--sw:#3f5170"><input type="checkbox" data-key="pctAdvancingMA200" checked><span class="sw"></span><span>200-day</span></label>
+        <label class="legend-chip" style="--sw:#8a8275"><input type="checkbox" data-key="daily" checked><span class="sw"></span><span>Daily</span></label>
       </Fragment>
       <Fragment slot="how">
         <p>Single sessions are noisy, so the faint dots are the raw daily readings and the lines are their 20, 100 and

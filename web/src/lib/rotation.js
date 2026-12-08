@@ -133,19 +133,24 @@ export function renderRotation(svg, series, { width = 1000, height = 560, onHove
     ['Improving', pad, pad, 'rot-q improving'], ['Leading', cx, pad, 'rot-q leading'],
     ['Lagging', pad, cy, 'rot-q lagging'], ['Weakening', cx, cy, 'rot-q weakening'],
   ];
+  // Quadrant and axis names are drawn last, over the tails, with a paper
+  // halo (.rot-qlabel, .rot-axlabel), so a tail crossing a corner can't hide them.
+  const names = [];
   for (const [label, qx, qy, cls] of quads) {
     svg.appendChild(svgEl('rect', { x: qx, y: qy, width: (label === 'Improving' || label === 'Lagging') ? cx - pad : width - pad - cx, height: (label === 'Improving' || label === 'Leading') ? cy - pad : height - pad - cy, class: cls }));
     const t = svgEl('text', { x: label === 'Improving' || label === 'Lagging' ? pad + 10 : width - pad - 10, y: label === 'Improving' || label === 'Leading' ? pad + 18 : height - pad - 10, class: 'rot-qlabel', 'text-anchor': label === 'Improving' || label === 'Lagging' ? 'start' : 'end' });
     t.textContent = label;
-    svg.appendChild(t);
+    names.push(t);
   }
   svg.appendChild(svgEl('line', { x1: cx, x2: cx, y1: pad, y2: height - pad, class: 'rot-axis' }));
   svg.appendChild(svgEl('line', { x1: pad, x2: width - pad, y1: cy, y2: cy, class: 'rot-axis' }));
-  const ax = svgEl('text', { x: width - pad, y: cy - 6, class: 'rot-axlabel', 'text-anchor': 'end' });
+  const ax = svgEl('text', { x: width - pad - 4, y: cy - 6, class: 'rot-axlabel', 'text-anchor': 'end' });
   ax.textContent = 'Relative strength →';
-  const ay = svgEl('text', { x: cx + 6, y: pad + 12, class: 'rot-axlabel' });
-  ay.textContent = '↑ Momentum';
-  svg.append(ax, ay);
+  // Momentum runs up the vertical axis, on its left, clear of the Leading
+  // label in the top-right corner even on a phone.
+  const ay = svgEl('text', { x: cx - 6, y: pad + 8, class: 'rot-axlabel', 'text-anchor': 'end', transform: `rotate(-90 ${cx - 6} ${pad + 8})` });
+  ay.textContent = 'Momentum →';
+  names.push(ax, ay);
 
   const legend = [];
   const marks = [];
@@ -173,6 +178,7 @@ export function renderRotation(svg, series, { width = 1000, height = 560, onHove
     marks.push({ s, hx, hy, g });
     legend.push({ sector: s.sector, color, quadrant: quadrant(last.ratio, last.mom), ratio: last.ratio, mom: last.mom, weightBp: s.weightBp });
   }
+  svg.append(...names);
 
   let active = null;
   const pick = e => {

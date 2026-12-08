@@ -7,11 +7,11 @@ import Figure from '../components/Figure.astro';
 
   <div class="wrap">
     <header class="page-head">
-      <div class="kicker">Sentiment · <span id="reading-count">—</span> days read</div>
       <h1>What the news means for the market</h1>
       <p class="dek">Each evening a language model reads the day's stories from three Indonesian financial news feeds,
         groups them into events, sets aside the ones that only report what the market already did, and files one
         number for what the rest imply, from −100 to +100. One reader's judgement of the news, not a forecast.</p>
+      <p class="page-meta"><b id="reading-count">—</b> days read</p>
     </header>
 
     <div class="notice" id="stale-notice" hidden role="alert"></div>
@@ -26,10 +26,10 @@ import Figure from '../components/Figure.astro';
           <div><dt>Headlines read</dt><dd id="headline-count">—</dd></div>
         </dl>
       </div>
-      <div class="tiles" style="grid-template-columns: 1fr; align-content: center">
-        <div class="tile" style="border-bottom:0">
+      <div class="tiles single">
+        <div class="tile">
           <div class="tile-label">The day in one line</div>
-          <p class="hero-verdict" id="sentiment-summary" style="margin:10px 0 0; font-style:normal; font-weight:400; font-size:1.3rem; line-height:1.4">Reading the headlines…</p>
+          <p class="day-line" id="sentiment-summary">Reading the headlines…</p>
           <div class="sentiment-events" hidden>
             <div class="tile-label">What moved the reading</div>
             <ol id="sentiment-events"></ol>
