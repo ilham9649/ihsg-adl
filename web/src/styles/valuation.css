@@ -1,61 +1,61 @@
-/* The Valuation page's own figure: one hairline per company on a log scale
-   of worth against price. Everything else on the page uses global.css. */
+/* The Valuation page's own pieces: the sector table's weight bars and its
+   sector buttons, and the sector picker in the toolbar. Everything else on
+   the page uses global.css. */
 
-:root { --oxblood: #7a2a22; }
-
-.spread-readout {
-  display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap;
-  min-height: 2.8em; padding-bottom: 12px;
-  border-bottom: 1px solid var(--rule-soft);
+/* Fig. I: one row per sector, the IHSG as the total line. */
+.sector-table td { padding-top: 11px; padding-bottom: 11px; }
+.sector-table tfoot td {
+  border-top: 2px solid var(--ink); border-bottom: 0;
+  font-weight: 700; color: var(--ink);
 }
-.readout-label {
-  font: 600 .68rem/1 var(--mono); letter-spacing: .08em; text-transform: uppercase;
-  color: var(--ink-faint); white-space: nowrap;
+.sector-table tfoot td:first-child { font: 600 1rem/1 var(--display); }
+
+/* A sector's name filters the company table: a quiet button, underlined on
+   hover, pressed while its sector is the one listed. */
+.sector-pick {
+  border: 0; background: none; padding: 0; cursor: pointer;
+  font: 400 1rem/1.2 var(--text); color: var(--ink); text-align: left;
+  text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: .22em;
 }
-.readout-body { font: 400 clamp(1.05rem, 2.2vw, 1.4rem)/1.3 var(--display); }
-.readout-body b { font-weight: 700; }
-.cheap { color: var(--up); }
-.dear { color: var(--down); }
+.sector-pick:hover { text-decoration-color: currentColor; }
+.sector-pick:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; border-radius: 2px; }
+.sector-pick[aria-pressed='true'] { font-weight: 600; text-decoration-color: var(--gold); text-decoration-thickness: 2px; }
 
-.spread-frame { position: relative; margin-top: 14px; }
-#spread-strip { display: block; width: 100%; height: clamp(140px, 20vw, 190px); cursor: crosshair; touch-action: pan-y; }
-#spread-strip .field { animation: press 1s cubic-bezier(.3,.7,.2,1) both .2s; }
-@keyframes press { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
-@media (prefers-reduced-motion: reduce) { #spread-strip .field { animation: none; } }
-
-/* HTML labels, not SVG text: the strip stretches and would distort lettering. */
-.spread-axis { position: relative; height: 4.4rem; margin-top: 4px; }
-.axis-mark {
-  position: absolute; top: 0; transform: translateX(-50%); text-align: center;
-  font: 600 .66rem/1.2 var(--mono); letter-spacing: .06em; text-transform: uppercase;
-  color: var(--ink-faint); white-space: nowrap;
+/* Share of the index: a hairline bar to scale (the whole cell is 40% of the
+   index), the figure beside it. */
+.weight-cell { display: flex; align-items: center; gap: 10px; min-width: 150px; }
+.weight-bar {
+  position: relative; flex: 0 0 96px; height: 6px;
+  background: var(--rule-soft); border-radius: 1px; overflow: hidden;
 }
-.axis-mark.at-start { transform: none; text-align: left; }
-.axis-mark.at-end { transform: translateX(-100%); text-align: right; }
-.axis-mark.anchor { color: var(--ink); }
-.axis-mark.void { color: var(--oxblood); }
-.axis-mark.median { top: 2.6rem; color: var(--gold); }
-.axis-mark em {
-  display: block; margin-top: 3px;
-  font: italic 400 .86rem/1.2 var(--text); letter-spacing: 0; text-transform: none; color: var(--ink-faint);
+.weight-bar::after {
+  content: ''; position: absolute; inset: 0 auto 0 0;
+  width: min(100%, calc(var(--w) * 2.5)); background: var(--ink-soft);
 }
+.sector-table tfoot .weight-bar { visibility: hidden; }
 
-/* Cheap ← → dear, in words, above the strip's ends. */
-.spread-ends { display: flex; justify-content: space-between; font: 600 .7rem/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; margin-top: 16px; }
-.spread-ends .cheap::before { content: '← '; }
-.spread-ends .dear::after { content: ' →'; }
+/* The weight under a sector's name: a phone's stand-in for the column. */
+.sector-sub { display: none; }
 
+/* A loss, a negative book, no estimate: stated, but quietly. */
+.td-faint { color: var(--ink-faint); }
+
+/* The sector picker sits in the toolbar beside the search. */
+.toolbar select.btn { padding-right: 6px; max-width: 220px; }
+
+/* On a phone the figures come first: the bar goes, a long sector name wraps,
+   and the rows tighten round the 44px sector buttons. */
 @media (max-width: 720px) {
-  .axis-mark em { display: none; }
-  .spread-axis { height: 3.4rem; }
-  .axis-mark.median { top: 1.6rem; }
+  .weight-cell { min-width: 0; }
+  .weight-bar { display: none; }
+  .sector-table td { padding-top: 4px; padding-bottom: 4px; }
+  .sector-table th, .sector-table td, #data-table th, #data-table td { padding-left: 6px; padding-right: 6px; }
+  .data-table th .not-phone { display: none; }
+  .sector-sub { display: block; margin-top: 2px; font: 500 .7rem/1.2 var(--mono); color: var(--ink-faint); }
+  .sector-table .sector-pick { display: block; min-height: 44px; padding: 6px 0; }
+  .sector-table td:first-child { white-space: normal; }
+  .sector-pick { min-height: 44px; }
+  .toolbar select.btn { height: 44px; flex: 1 1 auto; max-width: none; }
+  /* Two tiles a row leave no room beside the figure: the trend goes under it. */
+  .hero .tile-spark { grid-row: 4; grid-column: 1 / -1; width: 100%; height: 24px; margin-top: 8px; }
 }
-
-/* The third table's benchmarks: each sector's median P/E and P/BV, once. */
-.sector-medians {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0 24px;
-  margin: 0 0 18px; padding: 10px 0 12px; border-top: 1px solid var(--rule-soft);
-}
-.sector-medians > div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--rule-soft); }
-.sector-medians dt { font-size: .95rem; color: var(--ink-soft); }
-.sector-medians dd { margin: 0; font: 500 .78rem/1.6 var(--mono); font-feature-settings: 'tnum' 1; white-space: nowrap; }
