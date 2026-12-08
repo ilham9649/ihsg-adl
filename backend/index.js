@@ -13,7 +13,7 @@ import { foreignSpan } from './scrapers/bandarmology.js';
 import { createLedger, ledgerSpan, rankLedger, ledgerMoves } from './scrapers/ledger.js';
 import { buildFloatSnapshot } from './scrapers/freefloat.js';
 import { invalidateApiCache, CACHE_DAY, CACHE_SHORT } from './lib/cdn.js';
-import { getAllData, batchPutData, deleteDates, putValuation, getValuation, getIndexValuation, putIndexValuation, putSentiment, getAllSentiment, putMa200wDaily, getAllMa200wDaily, putMa200wSnapshot, getMa200wSnapshot, putMovers, getMovers, putMoversMonths, getMoversDays, putFloatSnapshot, getFloatSnapshots, getSectors, putSectors, putLedger, getLedger, getTopDay, getBandarmology, getBandarmologyStock, getForeignDays, acquireRefreshLock, releaseRefreshLock, acquireValuationLock, releaseValuationLock, acquireSentimentCooldown, releaseSentimentCooldown } from './lib/db.js';
+import { getAllData, batchPutData, deleteDates, putValuation, getValuation, getIndexValuation, putIndexValuation, getIndexCloses, putIndexCloses, putSentiment, getAllSentiment, putMa200wDaily, getAllMa200wDaily, putMa200wSnapshot, getMa200wSnapshot, putMovers, getMovers, putMoversMonths, getMoversDays, putFloatSnapshot, getFloatSnapshots, getSectors, putSectors, putLedger, getLedger, getTopDay, getBandarmology, getBandarmologyStock, getForeignDays, acquireRefreshLock, releaseRefreshLock, acquireValuationLock, releaseValuationLock, acquireSentimentCooldown, releaseSentimentCooldown } from './lib/db.js';
 
 const BASE_HEADERS = {
   'Content-Type': 'application/json',
@@ -96,7 +96,17 @@ async function refreshData() {
 
     // IHSG index (^JKSE) OHLC and volume for the price panel. fetchChart turns
     // a missing volume into 0, and the index never trades zero, so 0 → null.
-    const indexBars = await fetchChart('^JKSE', DAYS_BACK);
+    // A newest bar Yahoo left without a close is filled from its quote, and
+    // remembered, so the session stays once it is no longer the newest
+    // (parseChart). Losing the record only costs that: never the refresh.
+    const knownCloses = await getIndexCloses().catch(err => { console.error('IHSG closes unread:', err.message); return {}; });
+    const indexBars = await fetchChart('^JKSE', DAYS_BACK, { closes: knownCloses });
+    const fresh = indexBars.filter(b => b.filled);
+    if (fresh.length) {
+      for (const b of fresh) knownCloses[b.date] = b.close;
+      console.log(`IHSG close filled from Yahoo's quote: ${fresh.map(b => `${b.date} ${b.close}`).join(', ')}`);
+      await putIndexCloses(knownCloses).catch(err => console.error('IHSG closes unsaved:', err.message));
+    }
     const indexMap = {};
     for (const b of indexBars) {
       indexMap[b.date] = {

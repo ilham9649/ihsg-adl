@@ -12,7 +12,7 @@ const YAHOO_BASE = 'https://query1.finance.yahoo.com';
  * in any cumulative A/D Line. The adjusted series is continuous across ex-div
  * dates. (Verified: BBRI ex-div 2024-03-14 raw −3.91% vs adjusted −0.24%.)
  */
-export async function fetchChart(ticker, daysBack = 60) {
+export async function fetchChart(ticker, daysBack = 60, { closes } = {}) {
   const end = Math.floor(Date.now() / 1000);
   const start = end - (daysBack * 86400);
   const url = `${YAHOO_BASE}/v8/finance/chart/${encodeURIComponent(ticker)}?period1=${start}&period2=${end}&interval=1d`;
@@ -29,28 +29,62 @@ export async function fetchChart(ticker, daysBack = 60) {
   }
 
   const data = await res.json();
+  return parseChart(data.chart?.result?.[0], { closes });
+}
 
-  if (!data.chart?.result?.[0]) return [];
+const dayOf = seconds => new Date(seconds * 1000).toISOString().split('T')[0];
 
-  const result = data.chart.result[0];
+/**
+ * Daily bars from one v8 chart result, oldest first. A bar with no open or no
+ * close is a holiday Yahoo pads in, and is dropped — with two exceptions for
+ * a bar that traded (it has an open) but whose close Yahoo left empty:
+ *
+ * - The LAST bar: Yahoo's newest daily candle can lag its own quote. On
+ *   2026-12-08 ^JKSE's bar had open/high/low but close null and volume 0
+ *   while meta.regularMarketPrice already held the 5,352.62 close, and the
+ *   whole movers/ledger window stopped a session short. When the quote is
+ *   from that bar's trading day, it is the close; the bar is marked `filled`.
+ * - Any bar whose date is in `closes` ({ date: close }): a close filled on an
+ *   earlier run, so a session doesn't vanish again once a newer bar arrives
+ *   and the hole is no longer the last bar.
+ *
+ * Yahoo's own close always wins when it has one. Dates are the bar's UTC day,
+ * as ever; the same-day check uses the exchange's offset (IDX: +7h).
+ */
+export function parseChart(result, { closes } = {}) {
+  if (!result) return [];
   const timestamps = result.timestamp || [];
   const quotes = result.indicators?.quote?.[0] || {};
   const adj = result.indicators?.adjclose?.[0]?.adjclose || {};
+  const meta = result.meta || {};
+  const offset = meta.gmtoffset || 0;
+  const last = timestamps.length - 1;
 
   const out = [];
   for (let i = 0; i < timestamps.length; i++) {
-    const close = quotes.close?.[i];
     const open = quotes.open?.[i];
-    if (close != null && open != null) {
-      out.push({
-        date: new Date(timestamps[i] * 1000).toISOString().split('T')[0],
-        open, close,
-        adjClose: adj[i] != null ? adj[i] : close, // fall back to raw if missing
-        high: quotes.high?.[i] || 0,
-        low: quotes.low?.[i] || 0,
-        volume: quotes.volume?.[i] || 0,
-      });
+    if (open == null) continue;
+    const date = dayOf(timestamps[i]);
+    let close = quotes.close?.[i];
+    let filled = false;
+    if (close == null) {
+      if (i === last && meta.regularMarketPrice > 0 && meta.regularMarketTime
+        && dayOf(meta.regularMarketTime + offset) === dayOf(timestamps[i] + offset)) {
+        close = meta.regularMarketPrice;
+        filled = true;
+      } else if (closes?.[date] > 0) {
+        close = closes[date];
+      } else continue;
     }
+    out.push({
+      date,
+      open, close,
+      adjClose: adj[i] != null ? adj[i] : close, // fall back to raw if missing
+      high: quotes.high?.[i] || 0,
+      low: quotes.low?.[i] || 0,
+      volume: quotes.volume?.[i] || 0,
+      ...(filled ? { filled } : {}),
+    });
   }
   return out;
 }
