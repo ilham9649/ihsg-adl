@@ -57,20 +57,7 @@ import '../styles/valuation.css';
           yet, have no DCF value, so a sector is left blank where the DCF covers under half of it.</p>
       </details>
     </section>
-  </div>
 
-  <div class="toolbar">
-    <div class="wrap">
-      <label class="toolbar-label" for="sector-select">Sector</label>
-      <select id="sector-select" class="btn">
-        <option value="">Every sector</option>
-      </select>
-      <span class="spacer"></span>
-      <input type="search" id="search-input" class="search" placeholder="Ticker or company…" aria-label="Filter by ticker or company name">
-    </div>
-  </div>
-
-  <div class="wrap">
     <section class="figure" aria-labelledby="companies-title">
       <div class="figure-head">
         <span class="figure-no">Fig. II</span>
@@ -86,6 +73,7 @@ import '../styles/valuation.css';
           <button type="button" data-metric="dy" aria-pressed="false">Dividend yield</button>
           <button type="button" data-metric="worth" aria-pressed="false">DCF</button>
         </div>
+        <input type="search" id="search-input" class="search" placeholder="Ticker or company…" aria-label="Find a company by ticker or name">
         <div class="segmented" id="universe" role="group" aria-label="Companies shown">
           <button type="button" data-universe="index" aria-pressed="true">IHSG members</button>
           <button type="button" data-universe="all" aria-pressed="false">Whole listing</button>
@@ -94,6 +82,8 @@ import '../styles/valuation.css';
       </div>
       <div class="bx-screen" role="group" aria-labelledby="screen-label">
         <span class="screen-label" id="screen-label">Show only</span>
+        <label class="screen-field screen-sector"><span>Sector</span>
+          <select id="sector-select" class="btn"><option value="">any</option></select></label>
         <label class="screen-field"><span>P/E</span>
           <select id="screen-pe" class="btn"><option value="">any</option><option value="5">under 5×</option><option value="8">under 8×</option><option value="10">under 10×</option><option value="12">under 12×</option><option value="15">under 15×</option><option value="20">under 20×</option></select></label>
         <label class="screen-field"><span>P/BV</span>

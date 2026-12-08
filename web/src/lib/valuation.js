@@ -317,10 +317,10 @@ function applyFilters() {
   const pool = companies.filter(r => (all || r.weight != null) && (!sector || r.sector === sector));
   const n = pool.filter(passes).length;
   const where = sector ? ` in ${sector}` : '';
-  $('screen-count').textContent = limits.length
-    ? `${n} of ${pool.length} ${all ? 'listed companies' : 'IHSG members'}${where} pass`
-    : '';
-  $('screen-clear').hidden = !limits.length;
+  const noun = all ? 'listed companies' : 'IHSG members';
+  $('screen-count').textContent = limits.length ? `${n} of ${pool.length} ${noun}${where} pass`
+    : sector ? `${pool.length} ${noun}${where}` : '';
+  $('screen-clear').hidden = !limits.length && !sector;
   for (const b of document.querySelectorAll('.sector-pick')) b.setAttribute('aria-pressed', String(b.dataset.sector === sector));
   // A ticker typed in full picks its company.
   const exact = query && companies.find(c => c.ticker.toLowerCase() === query && (!sector || c.sector === sector));
@@ -419,6 +419,7 @@ $('sector-select').addEventListener('change', applyFilters);
 for (const el of Object.values(screenEls)) el.addEventListener('change', applyFilters);
 $('screen-clear').addEventListener('click', () => {
   for (const el of Object.values(screenEls)) el.value = '';
+  $('sector-select').value = '';
   applyFilters();
 });
 $('search-input').addEventListener('input', debounce(applyFilters, 150));
