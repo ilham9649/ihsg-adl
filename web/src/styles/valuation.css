@@ -50,3 +50,12 @@
   .spread-axis { height: 3.4rem; }
   .axis-mark.median { top: 1.6rem; }
 }
+
+/* The third table's benchmarks: each sector's median P/E and P/BV, once. */
+.sector-medians {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 0 24px;
+  margin: 0 0 18px; padding: 10px 0 12px; border-top: 1px solid var(--rule-soft);
+}
+.sector-medians > div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--rule-soft); }
+.sector-medians dt { font-size: .95rem; color: var(--ink-soft); }
+.sector-medians dd { margin: 0; font: 500 .78rem/1.6 var(--mono); font-feature-settings: 'tnum' 1; white-space: nowrap; }

@@ -316,6 +316,98 @@ export function residualIncomePerShare(f) {
   };
 }
 
+// ── Multiples: P/E and P/BV against the sector ──
+//
+// A third reading beside the two models, not a replacement for them. The DCF
+// and excess return ask what a company is worth on its own cash or returns;
+// multiples ask what the market pays for the same earnings or book value
+// elsewhere in its sector. Fair value at the sector multiple:
+//
+//   P/E value  = EPS  × median P/E of its sector  (positive earnings only)
+//   P/BV value = BVPS × median P/BV of its sector (positive book value only)
+//
+// It needs no forecast and no discount rate, so it reaches companies the
+// models leave out: a loss-maker with positive book value still has a P/BV.
+// But it is only as sane as the sector: if the whole sector is dear, its
+// median is dear too. The page says so.
+
+/** Fewest companies a sector median rests on; below this there is no benchmark. */
+export const MIN_PEERS = 5;
+
+/**
+ * Earnings and book value per share, in the filing currency. Earnings are a
+ * flow (trailing four quarters, else the last full year); book value and share
+ * count are snapshots, so the newest filing wins. Either may be negative or
+ * missing: a loss-maker has no P/E, a company with negative equity no P/BV.
+ */
+export function perShareBasics(f) {
+  const shares = mostRecent(f.annualOrdinarySharesNumber, f.quarterlyOrdinarySharesNumber)?.value;
+  if (!(shares > 0)) return null;
+  const ttmIncome = trailingTwelveMonths(f.quarterlyNetIncome);
+  const netIncome = ttmIncome ? ttmIncome.value : latest(f.annualNetIncome);
+  const equityPoint = mostRecent(f.annualStockholdersEquity, f.quarterlyStockholdersEquity);
+  const eps = netIncome != null ? netIncome / shares : null;
+  const bvps = equityPoint?.value != null ? equityPoint.value / shares : null;
+  if (eps == null && bvps == null) return null;
+  return {
+    eps,
+    bvps,
+    asOf: ttmIncome ? ttmIncome.date : (mostRecent(f.annualNetIncome)?.date || equityPoint?.date || null),
+  };
+}
+
+const middle = values => {
+  const v = values.slice().sort((a, b) => a - b);
+  const mid = Math.floor(v.length / 2);
+  return v.length % 2 ? v[mid] : (v[mid - 1] + v[mid]) / 2;
+};
+
+/**
+ * Median P/E and P/BV per sector, over the companies where each is meaningful
+ * (positive earnings, positive book value). A median, not a mean: one company
+ * earning next to nothing has a P/E in the thousands and would drag a mean
+ * anywhere. Below MIN_PEERS the median is left out rather than resting on two
+ * or three names. Returns { sector: { pe, pb, nPe, nPb } }.
+ */
+export function sectorMultiples(rows) {
+  const by = new Map();
+  for (const r of rows) {
+    if (!r.sector) continue;
+    if (!by.has(r.sector)) by.set(r.sector, { pe: [], pb: [] });
+    const g = by.get(r.sector);
+    if (r.pe > 0) g.pe.push(r.pe);
+    if (r.pb > 0) g.pb.push(r.pb);
+  }
+  const out = {};
+  for (const [sector, g] of by) {
+    out[sector] = {
+      pe: g.pe.length >= MIN_PEERS ? Math.round(middle(g.pe) * 100) / 100 : null,
+      pb: g.pb.length >= MIN_PEERS ? Math.round(middle(g.pb) * 100) / 100 : null,
+      nPe: g.pe.length,
+      nPb: g.pb.length,
+    };
+  }
+  return out;
+}
+
+/**
+ * Each row's value at its sector's median multiple, and the gap to its price.
+ * Null wherever the company or its sector has no usable multiple.
+ */
+export function attachSectorValues(rows, sectors) {
+  const round = v => (v == null ? null : Math.round(v * 100) / 100);
+  for (const r of rows) {
+    const m = sectors[r.sector] || {};
+    const peValue = r.eps > 0 && m.pe ? r.eps * m.pe : null;
+    const pbValue = r.bvps > 0 && m.pb ? r.bvps * m.pb : null;
+    r.peValue = round(peValue);
+    r.pbValue = round(pbValue);
+    r.peUpside = peValue != null ? peValue / r.price - 1 : null;
+    r.pbUpside = pbValue != null ? pbValue / r.price - 1 : null;
+  }
+  return rows;
+}
+
 const FINANCIAL_SECTORS = new Set(['Financial Services', 'Financial']);
 
 export function isFinancial(profile) {
@@ -348,7 +440,7 @@ function fetchFxToIdr(currency) {
  * error the two-model split exists to prevent. Better to omit a company than
  * to publish a number built the wrong way.
  */
-export async function valuateTicker(ticker, { sectors = null } = {}) {
+export async function valuateTicker(ticker, { sectors = null, multiples = null } = {}) {
   const [fundamentals, profile, bars] = await Promise.all([
     fetchFundamentals(ticker).catch(() => ({})),
     fetchProfile(ticker).catch(() => ({ sector: null })),
@@ -363,14 +455,38 @@ export async function valuateTicker(ticker, { sectors = null } = {}) {
   if (!(price > 0)) return null;
   if (!profile.sector) return null;
 
-  const financial = isFinancial(profile);
-  const valued = financial ? residualIncomePerShare(fundamentals) : dcfPerShare(fundamentals);
-  if (!valued || !isFinite(valued.fairValue)) return null;
-
   // Fundamentals and price must share a currency before they're compared —
   // a USD fair value against an IDR price is not a discount, it's a unit error.
   const fxRate = await fetchFxToIdr(fundamentals.currency || 'IDR');
   if (!(fxRate > 0)) return null;
+
+  // Multiples are collected before the models run: they cover companies the
+  // models can't value (a loss-maker still has a book value). The sector
+  // medians need the whole listing, so buildValuations finishes them.
+  const basics = perShareBasics(fundamentals);
+  if (multiples && basics) {
+    const eps = basics.eps != null ? basics.eps * fxRate : null;
+    const bvps = basics.bvps != null ? basics.bvps * fxRate : null;
+    const pe = eps > 0 ? price / eps : null;
+    const pb = bvps > 0 ? price / bvps : null;
+    if (pe != null || pb != null) {
+      multiples.push({
+        ticker: ticker.replace(/\.JK$/, ''),
+        name: profile.name || null,
+        sector: profile.sector,
+        price,
+        eps: eps != null ? Math.round(eps * 100) / 100 : null,
+        bvps: bvps != null ? Math.round(bvps * 100) / 100 : null,
+        pe: pe != null ? Math.round(pe * 100) / 100 : null,
+        pb: pb != null ? Math.round(pb * 100) / 100 : null,
+        asOf: basics.asOf,
+      });
+    }
+  }
+
+  const financial = isFinancial(profile);
+  const valued = financial ? residualIncomePerShare(fundamentals) : dcfPerShare(fundamentals);
+  if (!valued || !isFinite(valued.fairValue)) return null;
   valued.fairValue *= fxRate;
 
   // DDM runs regardless of sector — unlike the DCF/residual-income split, it
@@ -408,16 +524,19 @@ export async function valuateTicker(ticker, { sectors = null } = {}) {
  * Value every ticker, cheapest first. Rate limited like the breadth scrape;
  * each ticker costs three Yahoo calls, so this runs longer than the daily job.
  * Also returns `sectors` ({ code: sector }) for every ticker Yahoo names one
- * for — collected on the same calls, at no extra cost.
+ * for, and `multiples` (P/E, P/BV and their values at the sector median, for
+ * every company with positive earnings or book value) with `sectorMedians` —
+ * all collected on the same calls, at no extra cost.
  */
 export async function buildValuations(tickers, { batchSize = 6, batchDelay = 1500 } = {}) {
   const rows = [];
   const sectors = {};
+  const multiples = [];
   let failed = 0;
 
   for (let i = 0; i < tickers.length; i += batchSize) {
     const batch = tickers.slice(i, i + batchSize);
-    const results = await Promise.all(batch.map(t => valuateTicker(t, { sectors }).catch(() => null)));
+    const results = await Promise.all(batch.map(t => valuateTicker(t, { sectors, multiples }).catch(() => null)));
     for (const row of results) {
       if (row) rows.push(row);
       else failed++;
@@ -428,5 +547,7 @@ export async function buildValuations(tickers, { batchSize = 6, batchDelay = 150
   }
 
   rows.sort((a, b) => b.upside - a.upside);
-  return { rows, failed, sectors };
+  const sectorMedians = sectorMultiples(multiples);
+  attachSectorValues(multiples, sectorMedians);
+  return { rows, failed, sectors, multiples, sectorMedians };
 }

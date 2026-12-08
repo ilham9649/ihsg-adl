@@ -9,6 +9,7 @@ import { dataTable } from './table.js';
 
 let allRows = [];
 let ddmRows = [];
+let multRows = [];  // P/E and P/BV against the sector median (a wider set than allRows)
 let marks = [];   // one per plotted company: { row, x, line }
 let model = 'all';
 
@@ -16,6 +17,11 @@ let model = 'all';
 const pct = (v, dp = 1) => v == null ? '—' : (v >= 0 ? '+' : '') + (v * 100).toFixed(dp) + '%';
 const rupiah = v => v == null ? '—' : Math.round(v).toLocaleString('en-US');
 const tone = v => v == null ? null : (v >= 0 ? 'td-positive' : 'td-negative');
+// A multiple: 12.3×, or 1,240× once it is past meaning a decimal.
+const times = v => v == null ? '—' : (v >= 100 ? Math.round(v).toLocaleString('en-US') : v.toFixed(1)) + '×';
+// Mirrors isFinancial in the backend, so the model filter splits this table the
+// same way it splits the ranking: financials, and everyone else.
+const FINANCIAL_SECTORS = new Set(['Financial Services', 'Financial']);
 // "PT Semen Indonesia (Persero) Tbk" → "Semen Indonesia (Persero)": the
 // prefix and suffix are on every name and only push the figures off screen.
 const shortName = n => (n || '—').replace(/^PT\.?\s+/i, '').replace(/,?\s+Tbk\.?$/i, '');
@@ -296,6 +302,26 @@ const DDM_COLS = [
   { key: 'gap', head: 'Gap', desc: 'How far the DDM sits below the primary value', get: d => pct(ddmGap(d)), sortValue: ddmGap },
 ];
 
+// Against its sector: a company's multiple, its sector's median, and the share
+// priced at that median. Two benchmarks, so two values and two gaps.
+const MULT_COLS = [
+  { key: 'ticker', head: 'Code', desc: 'IDX ticker', get: d => d.ticker, num: false,
+    title: d => [d.name, d.asOf && `earnings to ${d.asOf}`].filter(Boolean).join(' · ') },
+  { key: 'name', head: 'Company', desc: 'Registered name', get: d => shortName(d.name), title: d => d.name || '', num: false, wide: true, phone: false },
+  { key: 'sector', head: 'Sector', desc: "Business sector: the peers this company's multiples are measured against", get: d => d.sector || '—', num: false, phone: false },
+  { key: 'price', head: 'Price', desc: 'Latest close, rupiah', get: d => rupiah(d.price) },
+  // The sector medians themselves are printed once, above the table; a value
+  // cell's tooltip repeats the one it used.
+  { key: 'pe', head: 'P/E', desc: 'Price over earnings per share; blank for a loss-maker', get: d => times(d.pe) },
+  { key: 'peValue', head: 'At sector P/E', desc: "Earnings per share × the sector's median P/E, rupiah", get: d => rupiah(d.peValue),
+    title: d => d.sectorPe ? `${d.sector} median P/E ${times(d.sectorPe)}` : 'No sector median' },
+  { key: 'peUpside', head: 'P/E upside', desc: 'How far the value at the sector P/E sits above the price', get: d => pct(d.peUpside), cls: d => tone(d.peUpside) },
+  { key: 'pb', head: 'P/BV', desc: 'Price over book value per share', get: d => times(d.pb) },
+  { key: 'pbValue', head: 'At sector P/BV', desc: "Book value per share × the sector's median P/BV, rupiah", get: d => rupiah(d.pbValue),
+    title: d => d.sectorPb ? `${d.sector} median P/BV ${times(d.sectorPb)}` : 'No sector median' },
+  { key: 'pbUpside', head: 'P/BV upside', desc: 'How far the value at the sector P/BV sits above the price', get: d => pct(d.pbUpside), cls: d => tone(d.pbUpside) },
+];
+
 const ranking = dataTable({
   table: document.getElementById('data-table'), cols: TABLE_COLS, sort: { key: 'rank', dir: 1 },
   count: document.getElementById('row-count'), more: document.getElementById('row-more'), noun: ['company', 'companies'],
@@ -304,6 +330,32 @@ const ddm = dataTable({
   table: document.getElementById('ddm-table'), cols: DDM_COLS, sort: { key: 'gap', dir: 1 },
   count: document.getElementById('ddm-count'), more: document.getElementById('ddm-more'), noun: ['company', 'companies'],
 });
+const mult = dataTable({
+  table: document.getElementById('mult-table'), cols: MULT_COLS, sort: { key: 'peUpside', dir: -1 },
+  count: document.getElementById('mult-count'), more: document.getElementById('mult-more'), noun: ['company', 'companies'],
+});
+
+// The benchmarks behind the third table, once each: sector, median P/E and
+// P/BV, and how many companies each median rests on. Built from DOM nodes;
+// sector names come from Yahoo.
+function renderSectorMedians(sectors) {
+  const dl = document.getElementById('sector-medians');
+  const fig = (label, v, n) => {
+    const span = document.createElement('span');
+    span.textContent = `${label} ${times(v)}`;
+    span.title = v == null ? `Fewer than five companies with a positive ${label}` : `Median over ${n} companies`;
+    return span;
+  };
+  dl.replaceChildren(...Object.entries(sectors).sort(([a], [b]) => a.localeCompare(b)).map(([name, m]) => {
+    const div = document.createElement('div');
+    const dt = document.createElement('dt');
+    dt.textContent = name;
+    const dd = document.createElement('dd');
+    dd.append(fig('P/E', m.pe, m.nPe), ' · ', fig('P/BV', m.pb, m.nPb));
+    div.append(dt, dd);
+    return div;
+  }));
+}
 
 // ── Filtering ──
 // The figure always holds the whole market — it should not jump while someone
@@ -318,6 +370,7 @@ function applyFilters() {
   };
   ranking.render(allRows.filter(matches), { reset: true });
   ddm.render(ddmRows.filter(matches), { reset: true });
+  mult.render(multRows.filter(matches), { reset: true });
   for (const m of marks) {
     const on = !filtering || matches(m.row);
     m.line.setAttribute('stroke-opacity', on ? (filtering ? '.85' : '.42') : '.06');
@@ -361,6 +414,19 @@ async function fetchValuations() {
     allRows.forEach((r, i) => { r.rank = i + 1; });
     // A negative primary value has nothing to compare the DDM against.
     ddmRows = allRows.filter(r => r.ddmFairValue != null && r.fairValue > 0);
+    // Written by the valuation job from the run that adds them on; an older
+    // record has none, and the tab says when they arrive instead of sitting empty.
+    const sectors = payload.multiples?.sectors || {};
+    multRows = (payload.multiples?.rows || []).map(r => ({
+      ...r,
+      model: FINANCIAL_SECTORS.has(r.sector) ? 'residual-income' : 'dcf',
+      sectorPe: sectors[r.sector]?.pe ?? null,
+      sectorPb: sectors[r.sector]?.pb ?? null,
+    }));
+    renderSectorMedians(sectors);
+    const tabC = document.getElementById('tab-c');
+    tabC.disabled = !multRows.length;
+    tabC.title = multRows.length ? '' : 'Arrives with the next nightly valuation run';
     document.getElementById('attempted-count').textContent = payload.attempted ?? '—';
     // Valuations move when companies file, but the job runs nightly: a stamp
     // over a few days old means it has stopped.

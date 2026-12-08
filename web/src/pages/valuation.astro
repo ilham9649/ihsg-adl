@@ -3,7 +3,7 @@ import Base from '../layouts/Base.astro';
 import '../styles/valuation.css';
 ---
 <Base title="Valuation" current="valuation"
-  description="The IDX listing ranked cheapest to dearest by estimated intrinsic value — a DCF for operating companies, excess return for banks and insurers.">
+  description="The IDX listing ranked cheapest to dearest by estimated intrinsic value — a DCF for operating companies, excess return for banks and insurers, and P/E and P/BV against each sector's median.">
 
   <div class="wrap">
     <header class="page-head">
@@ -73,6 +73,7 @@ import '../styles/valuation.css';
         <div class="tabs" role="tablist" aria-label="Choose a table">
           <button type="button" role="tab" id="tab-a" aria-pressed="true" aria-selected="true" aria-controls="panel-a">Cheapest to dearest</button>
           <button type="button" role="tab" id="tab-b" aria-pressed="false" aria-selected="false" aria-controls="panel-b">What it pays vs. what it's worth</button>
+          <button type="button" role="tab" id="tab-c" aria-pressed="false" aria-selected="false" aria-controls="panel-c">Against its sector</button>
         </div>
       </div>
 
@@ -93,6 +94,18 @@ import '../styles/valuation.css';
         </div>
         <div class="table-wrap"><table id="ddm-table" class="data-table"></table></div>
         <div class="table-more"><button type="button" class="btn" id="ddm-more" hidden>Show all</button></div>
+      </div>
+
+      <div id="panel-c" role="tabpanel" aria-labelledby="tab-c" hidden>
+        <div class="table-tools">
+          <p class="figure-dek flush">What each share would cost at its sector's median P/E and P/BV. Cheapest against its
+            sector's earnings first. A loss-maker has no P/E but keeps its P/BV, so this table reaches companies the
+            models above leave out.</p>
+          <span class="table-count" id="mult-count"></span>
+        </div>
+        <dl class="sector-medians" id="sector-medians" aria-label="Sector medians"></dl>
+        <div class="table-wrap"><table id="mult-table" class="data-table"></table></div>
+        <div class="table-more"><button type="button" class="btn" id="mult-more" hidden>Show all</button></div>
       </div>
     </section>
 
@@ -121,6 +134,11 @@ import '../styles/valuation.css';
           cannot tell which model applies, and a wrong model is worse than no number.</p>
         <p><b>The dividend table</b> is a cross-check, not a third model. Only companies with a dividend history and a
           positive main estimate appear in it.</p>
+        <p><b>Against its sector</b> asks a different question: not what a company is worth on its own cash, but what the
+          market pays for the same earnings (P/E) or book value (P/BV) elsewhere in its Yahoo Finance sector. The
+          benchmark is the sector's median, over at least five companies with a positive figure. It needs no forecast,
+          so it reaches loss-makers with a positive book value. But a whole sector can be dear at once, and then its
+          median is dear too: cheap here means cheap against its peers, not cheap.</p>
       </div>
     </section>
   </div>
