@@ -8,7 +8,7 @@ import { test, describe } from 'node:test';
 
 import { buildDailyCounts, computeSeries, isStaleComparison } from './scrapers/yahoo.js';
 import { FALLBACK_TICKERS, IDX_TICKERS, DELISTED_TICKERS, getAllTickers } from './lib/tickers.js';
-import { dcfPerShare, residualIncomePerShare, isFinancial, median, trailingTwelveMonths, mostRecent, DISCOUNT_RATE, TERMINAL_GROWTH } from './scrapers/valuation.js';
+import { dcfPerShare, residualIncomePerShare, isFinancial, median, trailingTwelveMonths, mostRecent, DISCOUNT_RATE, TERMINAL_GROWTH, perShareBasics, sectorMultiples, attachSectorValues, MIN_PEERS, revenueSeries } from './scrapers/valuation.js';
 import { parseRssItems, mergeHeadlines, wibDateString, filterToday } from './scrapers/news.js';
 import { parseScoreResponse, buildPrompt, MAX_EVENTS } from './scrapers/sentiment.js';
 import { weeklyCloses, ma200wSnapshot, summarizeMa200w } from './scrapers/ma200w.js';
@@ -453,6 +453,96 @@ describe('valuation on trailing accounts', () => {
     strictEqual(v.basis, 'trailing');
     ok(Math.abs(v.roe - 0.2) < 1e-9, `ROE must come from the trailing year, got ${v.roe}`);
     ok(v.fairValue > 100, 'a 20% ROE against 13% required prices above book');
+  });
+});
+
+describe('revenueSeries — growth survives Yahoo dropping total revenue', () => {
+  test('operating revenue stands in when total revenue comes back empty', () => {
+    const op = annual(400, 484);
+    deepStrictEqual(revenueSeries({ annualTotalRevenue: [], annualOperatingRevenue: op }), op);
+  });
+
+  test('total revenue wins where Yahoo still serves it', () => {
+    const total = annual(500, 600);
+    deepStrictEqual(revenueSeries({ annualTotalRevenue: total, annualOperatingRevenue: annual(1, 2) }), total);
+  });
+
+  test('the DCF grows at the operating-revenue rate, not the 5% default', () => {
+    const base = { annualFreeCashFlow: annual(100, 100), annualOrdinarySharesNumber: annual(10, 10) };
+    const v = dcfPerShare({ ...base, annualTotalRevenue: [], annualOperatingRevenue: annual(400, 440) });
+    ok(Math.abs(v.growth - 0.10) < 1e-9, `10% operating-revenue growth, got ${v.growth}`);
+  });
+});
+
+describe('perShareBasics — the inputs to P/E and P/BV', () => {
+  test('earnings take the trailing year; book value and shares the newest filing', () => {
+    const b = perShareBasics({
+      annualNetIncome: annual(50),
+      quarterlyNetIncome: [
+        { date: '2025-09-30', value: 20 }, { date: '2025-12-31', value: 20 },
+        { date: '2026-03-31', value: 30 }, { date: '2026-06-30', value: 30 },
+      ],
+      annualStockholdersEquity: annual(900),
+      quarterlyStockholdersEquity: [{ date: '2026-06-30', value: 1000 }],
+      annualOrdinarySharesNumber: annual(10),
+    });
+    strictEqual(b.eps, 10);   // (20+20+30+30) / 10
+    strictEqual(b.bvps, 100); // 1000 / 10, the June filing over the annual
+    strictEqual(b.asOf, '2026-06-30');
+  });
+
+  test('a loss-maker keeps its book value, and its negative earnings', () => {
+    const b = perShareBasics({ annualNetIncome: annual(-40), annualStockholdersEquity: annual(500), annualOrdinarySharesNumber: annual(10) });
+    strictEqual(b.eps, -4);
+    strictEqual(b.bvps, 50);
+  });
+
+  test('no share count, no per-share figures', () => {
+    strictEqual(perShareBasics({ annualNetIncome: annual(50), annualStockholdersEquity: annual(500) }), null);
+  });
+});
+
+describe('sectorMultiples — the median the sector trades at', () => {
+  const peers = (sector, pes, pbs = pes) => pes.map((pe, i) => ({ sector, pe, pb: pbs[i] }));
+
+  test('the median, not the mean: one near-zero earner cannot drag it', () => {
+    const m = sectorMultiples(peers('Energy', [6, 8, 10, 12, 4000]));
+    strictEqual(m.Energy.pe, 10);
+    strictEqual(m.Energy.nPe, 5);
+  });
+
+  test('loss-makers and negative book value are left out of the median', () => {
+    const rows = peers('Energy', [6, 8, 10, 12, 14]).concat([{ sector: 'Energy', pe: null, pb: -2 }]);
+    const m = sectorMultiples(rows);
+    strictEqual(m.Energy.pe, 10);
+    strictEqual(m.Energy.nPb, 5);
+  });
+
+  test(`below ${MIN_PEERS} peers there is no benchmark`, () => {
+    const m = sectorMultiples(peers('Utilities', [8, 9, 10, 11]));
+    strictEqual(m.Utilities.pe, null);
+    strictEqual(m.Utilities.nPe, 4);
+  });
+});
+
+describe('attachSectorValues — the share at its sector multiple', () => {
+  test('value is EPS × sector P/E and BVPS × sector P/BV; the gap is against the price', () => {
+    const [r] = attachSectorValues([{ sector: 'Energy', price: 100, eps: 10, bvps: 50 }], { Energy: { pe: 12, pb: 1.5 } });
+    strictEqual(r.peValue, 120);
+    strictEqual(r.pbValue, 75);
+    ok(Math.abs(r.peUpside - 0.2) < 1e-9);
+    ok(Math.abs(r.pbUpside + 0.25) < 1e-9);
+  });
+
+  test('no positive earnings, no P/E value; no sector benchmark, no value at all', () => {
+    const [loss, lone] = attachSectorValues([
+      { sector: 'Energy', price: 100, eps: -3, bvps: 50 },
+      { sector: 'Utilities', price: 100, eps: 10, bvps: 50 },
+    ], { Energy: { pe: 12, pb: 1.5 }, Utilities: { pe: null, pb: null } });
+    strictEqual(loss.peValue, null);
+    strictEqual(loss.pbValue, 75);
+    strictEqual(lone.peValue, null);
+    strictEqual(lone.pbUpside, null);
   });
 });
 

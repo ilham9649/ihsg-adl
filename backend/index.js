@@ -285,7 +285,7 @@ async function refreshValuations() {
     const tickers = await getAllTickers();
     console.log(`Valuing ${tickers.length} tickers`);
 
-    const { rows, failed, sectors } = await buildValuations(tickers);
+    const { rows, failed, sectors, multiples, sectorMedians } = await buildValuations(tickers);
     // Saved before the valued-rows check: the sector map is useful even on a
     // night the valuations come back empty. Logged, never fatal.
     try {
@@ -298,9 +298,9 @@ async function refreshValuations() {
       return { success: false, message: 'No valuations computed', tickersFailed: failed };
     }
 
-    await putValuation(rows, tickers.length);
+    await putValuation(rows, tickers.length, { rows: multiples, sectors: sectorMedians });
     await invalidateApiCache('valuation refresh');
-    console.log(`Valuation complete: ${rows.length} valued, ${failed} without usable fundamentals`);
+    console.log(`Valuation complete: ${rows.length} valued, ${failed} without usable fundamentals, ${multiples.length} with a P/E or P/BV`);
 
     return {
       success: true,
@@ -420,8 +420,8 @@ export const handler = async (event) => {
     }
 
     if (method === 'GET' && (path === '/api/valuation' || path === '/api/valuation/')) {
-      const { updatedAt, attempted, rows } = await getValuation();
-      return response(200, { success: true, count: rows.length, attempted, updatedAt, data: rows }, { cacheable: true });
+      const { updatedAt, attempted, rows, multiples } = await getValuation();
+      return response(200, { success: true, count: rows.length, attempted, updatedAt, data: rows, multiples }, { cacheable: true });
     }
 
     if (method === 'POST' && (path === '/api/valuation/refresh' || path === '/api/valuation/refresh/')) {

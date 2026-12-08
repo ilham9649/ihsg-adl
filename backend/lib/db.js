@@ -121,18 +121,20 @@ export async function deleteDates(dates) {
 // sector, or move to S3, if the universe grows past roughly 1,500 names.
 const VALUATION_KEY = '_valuation';
 
-export async function putValuation(rows, attempted) {
-  await client.send(new PutItemCommand({
-    TableName: TABLE_NAME,
-    Item: {
-      date: { S: VALUATION_KEY },
-      updatedAt: { S: new Date().toISOString() },
-      // How many tickers were tried, so the page can report what fell out
-      // rather than silently showing only the names that valued.
-      attempted: { N: String(attempted) },
-      rows: { S: JSON.stringify(rows) },
-    },
-  }));
+export async function putValuation(rows, attempted, multiples = null) {
+  const item = {
+    date: { S: VALUATION_KEY },
+    updatedAt: { S: new Date().toISOString() },
+    // How many tickers were tried, so the page can report what fell out
+    // rather than silently showing only the names that valued.
+    attempted: { N: String(attempted) },
+    rows: { S: JSON.stringify(rows) },
+  };
+  // P/E and P/BV against the sector median ({ rows, sectors }), from the same
+  // run. Wider than the ranking: measured 2026-12-08, 588 companies against
+  // 372, ~145KB beside the ranking's ~90KB, under the 400KB item limit.
+  if (multiples) item.multiples = { S: JSON.stringify(multiples) };
+  await client.send(new PutItemCommand({ TableName: TABLE_NAME, Item: item }));
 }
 
 export async function getValuation() {
@@ -140,11 +142,13 @@ export async function getValuation() {
     TableName: TABLE_NAME,
     Key: { date: { S: VALUATION_KEY } },
   }));
-  if (!result.Item?.rows?.S) return { updatedAt: null, attempted: 0, rows: [] };
+  if (!result.Item?.rows?.S) return { updatedAt: null, attempted: 0, rows: [], multiples: null };
   return {
     updatedAt: result.Item.updatedAt?.S || null,
     attempted: result.Item.attempted?.N ? parseInt(result.Item.attempted.N, 10) : 0,
     rows: JSON.parse(result.Item.rows.S),
+    // Absent on an item written before the multiples existed.
+    multiples: result.Item.multiples?.S ? JSON.parse(result.Item.multiples.S) : null,
   };
 }
 
