@@ -58,8 +58,9 @@ export function debounce(fn, ms = 200) {
 // A tiny inline-SVG sparkline: one path, coloured by whether the last value
 // sits above or below `ref`. Built with DOM calls, no markup strings.
 const SVG = 'http://www.w3.org/2000/svg';
-// `invert` for readings where higher is worse (the share below a line).
-export function sparkline(svg, values, { ref = null, invert = false } = {}) {
+// `invert` for readings where higher is worse (the share below a line);
+// `color` for one with no good direction at all (a price multiple).
+export function sparkline(svg, values, { ref = null, invert = false, color = null } = {}) {
   const vals = values.filter(v => v != null);
   svg.replaceChildren();
   if (vals.length < 2) return;
@@ -83,15 +84,16 @@ export function sparkline(svg, values, { ref = null, invert = false } = {}) {
   const last = vals[vals.length - 1];
   const rising = ref != null ? last >= ref : last >= vals[0];
   const up = invert ? !rising : rising;
+  const stroke = color || (up ? '#2f6b4f' : '#b0392c');
   const path = document.createElementNS(SVG, 'path');
   path.setAttribute('d', vals.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(''));
   path.setAttribute('fill', 'none');
-  path.setAttribute('stroke', up ? '#2f6b4f' : '#b0392c');
+  path.setAttribute('stroke', stroke);
   path.setAttribute('stroke-width', '1.5');
   path.setAttribute('vector-effect', 'non-scaling-stroke');
   svg.appendChild(path);
   const dot = document.createElementNS(SVG, 'circle');
   dot.setAttribute('cx', x(vals.length - 1)); dot.setAttribute('cy', y(last));
-  dot.setAttribute('r', 2); dot.setAttribute('fill', up ? '#2f6b4f' : '#b0392c');
+  dot.setAttribute('r', 2); dot.setAttribute('fill', stroke);
   svg.appendChild(dot);
 }

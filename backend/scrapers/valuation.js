@@ -68,21 +68,45 @@ export async function fetchFundamentals(ticker, fields = FIELDS) {
     `?symbol=${encodeURIComponent(ticker)}&type=${fields}&period1=${start}&period2=${end}&merge=false`
   );
 
-  const out = {};
+  return parseFundamentals(data);
+}
+
+/**
+ * Yahoo's timeseries answer as { field: [{ date, value }], currency }, each
+ * series oldest first: latest() reads the end of a series and cagr() reads
+ * both ends, so a reversed one would report a decline as growth.
+ *
+ * Yahoo tags every line with the currency it was filed in. A coal or energy
+ * exporter (ADRO, ITMG, MEDC, PGEO, ...) files in USD though it trades in IDR,
+ * and a company can switch: CUAN and SMMT moved from rupiah to dollars, so
+ * their older lines say IDR and their newer ones USD. The currency is the
+ * NEWEST line's, and lines filed in any other are dropped rather than mixed
+ * in: read from the oldest, CUAN's dollar accounts went unconverted and it
+ * showed a P/E of 426,052×. Share counts carry a currency tag too, but a
+ * count is not money: they are never dropped (the index weights read them,
+ * see fetchShareCounts) and never decide the currency.
+ */
+const isCount = field => /SharesNumber$/.test(field);
+
+export function parseFundamentals(data) {
+  const series = {};
+  let newest = null;
   for (const row of data?.timeseries?.result || []) {
     const field = Object.keys(row).find(k => k !== 'meta' && k !== 'timestamp');
     if (!field) continue;
-    const entries = (row[field] || []).filter(Boolean);
-    // A coal/energy exporter (ADRO, ITMG, MEDC, PGEO, ...) often files in USD
-    // even though it trades in IDR on the IDX — Yahoo tags every line with the
-    // filing currency, so grab it once rather than assuming IDR.
-    if (!out.currency && entries[0]?.currencyCode) out.currency = entries[0].currencyCode;
-    // Sorted oldest first: latest() reads the end of the series and cagr()
-    // reads both ends, so a reversed series would report a decline as growth.
-    out[field] = entries
-      .map(v => ({ date: v.asOfDate, value: v.reportedValue?.raw }))
+    series[field] = (row[field] || []).filter(Boolean)
+      .map(v => ({ date: v.asOfDate, value: v.reportedValue?.raw, currency: v.currencyCode || null }))
       .filter(v => typeof v.value === 'number' && v.date)
       .sort((a, b) => a.date.localeCompare(b.date));
+    if (isCount(field)) continue;
+    for (const v of series[field]) if (v.currency && (!newest || v.date > newest.date)) newest = v;
+  }
+  const out = {};
+  if (newest) out.currency = newest.currency;
+  for (const [field, list] of Object.entries(series)) {
+    out[field] = list
+      .filter(v => isCount(field) || !newest || !v.currency || v.currency === newest.currency)
+      .map(({ date, value }) => ({ date, value }));
   }
   return out;
 }
@@ -420,6 +444,89 @@ export function attachSectorValues(rows, sectors) {
   return rows;
 }
 
+/**
+ * The IHSG priced as if it were one company: its P/E, P/BV and estimated
+ * worth, from every member's own figures weighted as the index weights it.
+ *
+ * `stocks` is one session from the movers ([ticker, pts, pct, weightBp, sector]:
+ * free-float weights, capped at 9%, HSC stocks out — the index's own). Those
+ * weights are going INTO the session, so each is rolled forward by the stock's
+ * move to sit at the close the valuation prices are taken at.
+ *
+ * P/E and P/BV are the index's market value over its earnings (book), not an
+ * average of ratios: Σw / Σ(w × E/P). So a loss-maker counts, as negative
+ * earnings, and one company on 800× moves the figure by its earnings, not by
+ * its ratio. Worth is each covered company's estimate over its price, weighted
+ * and floored at zero (a shareholder can lose the price, never more), then
+ * applied to the close.
+ *
+ * Coverage is the share of index weight each figure rests on; a missing
+ * company is left out, never counted as zero.
+ *
+ * Returns null with no weights; else { date, close, weight, pe, pb, worthRatio,
+ * worth, coverage, belowWorth, lossShare, sectors: [same figures by sector],
+ * weights: { ticker: % of the index } }.
+ */
+export function indexValuation({ date, close, stocks, rows, multiples }) {
+  const perShare = new Map(multiples.map(m => [m.ticker, m]));
+  const worth = new Map(rows.map(r => [r.ticker, r]));
+  const blank = () => ({ w: 0, eW: 0, eY: 0, bW: 0, bY: 0, fW: 0, fY: 0, below: 0, loss: 0 });
+  const total = blank();
+  const bySector = new Map();
+  const weights = {};
+  for (const [ticker, , pct, bp, sector] of stocks) {
+    if (!(bp > 0)) continue;
+    const w = bp * (1 + (pct || 0) / 100);
+    weights[ticker] = w;
+    const groups = [total];
+    if (sector) {
+      if (!bySector.has(sector)) bySector.set(sector, blank());
+      groups.push(bySector.get(sector));
+    }
+    const m = perShare.get(ticker), v = worth.get(ticker);
+    for (const g of groups) {
+      g.w += w;
+      if (m?.price > 0 && m.eps != null) { g.eW += w; g.eY += w * m.eps / m.price; if (m.eps < 0) g.loss += w; }
+      if (m?.price > 0 && m.bvps != null) { g.bW += w; g.bY += w * m.bvps / m.price; }
+      if (v?.price > 0 && v.fairValue != null) { g.fW += w; g.fY += w * Math.max(0, v.fairValue) / v.price; if (v.fairValue > v.price) g.below += w; }
+    }
+  }
+  if (!(total.w > 0)) return null;
+  const r2 = x => (x == null || !Number.isFinite(x) ? null : Math.round(x * 100) / 100);
+  const r4 = x => (x == null || !Number.isFinite(x) ? null : Math.round(x * 1e4) / 1e4);
+  // A group whose earnings (or book) net to nothing or less has no multiple.
+  const figures = g => ({
+    weight: r4(g.w / total.w),
+    pe: g.eY > 0 ? r2(g.eW / g.eY) : null,
+    pb: g.bY > 0 ? r2(g.bW / g.bY) : null,
+    worthRatio: g.fW > 0 ? r4(g.fY / g.fW) : null,
+    coverage: { earnings: r4(g.eW / g.w), book: r4(g.bW / g.w), worth: r4(g.fW / g.w) },
+    belowWorth: g.fW > 0 ? r4(g.below / g.fW) : null,
+    lossShare: r4(g.loss / g.w),
+  });
+  const index = figures(total);
+  return {
+    date,
+    close,
+    ...index,
+    worth: index.worthRatio != null && close > 0 ? Math.round(close * index.worthRatio) : null,
+    sectors: [...bySector].map(([sector, g]) => ({ sector, ...figures(g) })).sort((a, b) => b.weight - a.weight),
+    // Each member's share of the index at the close, in percent, for the
+    // company table. Kept with the latest reading only, not the history.
+    weights: Object.fromEntries(Object.entries(weights).map(([t, w]) => [t, Math.round(w / total.w * 1e5) / 1e3])),
+  };
+}
+
+/**
+ * Today's reading into the stored history: one compact row per session
+ * ([date, close, pe, pb, worthRatio]), oldest first. A second run on the same
+ * session (a weekend night, a manual refresh) replaces that session's row.
+ */
+export function mergeIndexHistory(history, index) {
+  const row = [index.date, index.close, index.pe, index.pb, index.worthRatio];
+  return [...(history || []).filter(h => h[0] !== index.date), row].sort((a, b) => (a[0] < b[0] ? -1 : 1));
+}
+
 const FINANCIAL_SECTORS = new Set(['Financial Services', 'Financial']);
 
 export function isFinancial(profile) {
@@ -481,7 +588,9 @@ export async function valuateTicker(ticker, { sectors = null, multiples = null }
     const bvps = basics.bvps != null ? basics.bvps * fxRate : null;
     const pe = eps > 0 ? price / eps : null;
     const pb = bvps > 0 ? price / bvps : null;
-    if (pe != null || pb != null) {
+    // Kept whenever either figure is known, even with neither ratio positive:
+    // the index's P/E counts a loss-maker's earnings, and its P/BV a negative book.
+    if (eps != null || bvps != null) {
       multiples.push({
         ticker: ticker.replace(/\.JK$/, ''),
         name: profile.name || null,

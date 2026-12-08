@@ -8,7 +8,7 @@ import { test, describe } from 'node:test';
 
 import { buildDailyCounts, computeSeries, isStaleComparison } from './scrapers/yahoo.js';
 import { FALLBACK_TICKERS, IDX_TICKERS, DELISTED_TICKERS, getAllTickers } from './lib/tickers.js';
-import { dcfPerShare, residualIncomePerShare, isFinancial, median, trailingTwelveMonths, mostRecent, DISCOUNT_RATE, TERMINAL_GROWTH, perShareBasics, sectorMultiples, attachSectorValues, MIN_PEERS, revenueSeries } from './scrapers/valuation.js';
+import { dcfPerShare, residualIncomePerShare, isFinancial, median, trailingTwelveMonths, mostRecent, DISCOUNT_RATE, TERMINAL_GROWTH, perShareBasics, sectorMultiples, attachSectorValues, MIN_PEERS, revenueSeries, indexValuation, mergeIndexHistory, parseFundamentals } from './scrapers/valuation.js';
 import { parseRssItems, mergeHeadlines, wibDateString, filterToday } from './scrapers/news.js';
 import { parseScoreResponse, buildPrompt, MAX_EVENTS } from './scrapers/sentiment.js';
 import { weeklyCloses, ma200wSnapshot, summarizeMa200w } from './scrapers/ma200w.js';
@@ -1488,5 +1488,108 @@ describe('CDN cache', () => {
   test('a day at the edge, a minute in the browser; empty answers stay short', () => {
     ok(CACHE_DAY.includes('s-maxage=86400') && CACHE_DAY.includes('max-age=60'));
     ok(!CACHE_SHORT.includes('s-maxage') && CACHE_SHORT.includes('max-age=300'));
+  });
+});
+
+describe('indexValuation — the IHSG priced as one company', () => {
+  // Two banks and a miner, weights going into the session; no moves unless set.
+  const stocks = [
+    ['AAAA', 0, 0, 6000, 'Financial Services'],
+    ['BBBB', 0, 0, 3000, 'Financial Services'],
+    ['CCCC', 0, 0, 1000, 'Basic Materials'],
+  ];
+  const multiples = [
+    { ticker: 'AAAA', price: 100, eps: 10, bvps: 50 },   // P/E 10, P/BV 2
+    { ticker: 'BBBB', price: 100, eps: 5, bvps: 100 },   // P/E 20, P/BV 1
+    { ticker: 'CCCC', price: 100, eps: -10, bvps: 100 }, // a loss-maker
+  ];
+  const rows = [
+    { ticker: 'AAAA', price: 100, fairValue: 150 },
+    { ticker: 'BBBB', price: 100, fairValue: -40 },      // debt outweighs it
+  ];
+
+  test('P/E and P/BV are market value over earnings (book), not an average of ratios', () => {
+    const ix = indexValuation({ date: '2026-12-08', close: 5000, stocks, rows, multiples });
+    // Earnings yield 0.6×0.10 + 0.3×0.05 + 0.1×(−0.10) = 0.065 → P/E 1/0.065
+    strictEqual(ix.pe, Math.round(100 / 0.065) / 100);
+    // Book yield 0.6×0.5 + 0.3×1 + 0.1×1 = 0.7 → P/BV 1/0.7
+    strictEqual(ix.pb, Math.round(100 / 0.7) / 100);
+    strictEqual(ix.lossShare, 0.1);
+    deepStrictEqual(ix.coverage, { earnings: 1, book: 1, worth: 0.9 });
+  });
+
+  test('worth floors a negative estimate at zero and rests only on covered weight', () => {
+    const ix = indexValuation({ date: '2026-12-08', close: 5000, stocks, rows, multiples });
+    // (0.6 × 1.5 + 0.3 × 0) / 0.9 = 1.0
+    strictEqual(ix.worthRatio, 1);
+    strictEqual(ix.worth, 5000);
+    // AAAA is the only one trading below its estimate: 0.6 of the 0.9 covered.
+    strictEqual(ix.belowWorth, Math.round(0.6 / 0.9 * 1e4) / 1e4);
+  });
+
+  test('weights roll forward to the close by each stock\'s move', () => {
+    const moved = [['AAAA', 0, 100, 5000, 'X'], ['BBBB', 0, 0, 5000, 'X']]; // AAAA doubled
+    const ix = indexValuation({ date: 'd', close: 1, stocks: moved, rows: [], multiples: [
+      { ticker: 'AAAA', price: 100, eps: 10, bvps: null }, { ticker: 'BBBB', price: 100, eps: 5, bvps: null },
+    ] });
+    // Weights 2/3 and 1/3: yield 2/3×0.10 + 1/3×0.05 = 0.0833 → P/E 12
+    strictEqual(ix.pe, 12);
+    deepStrictEqual(ix.weights, { AAAA: 66.667, BBBB: 33.333 });
+    strictEqual(ix.pb, null);
+    strictEqual(ix.worthRatio, null);
+    strictEqual(ix.worth, null);
+  });
+
+  test('sectors carry their own figures and share of the index, largest first', () => {
+    const ix = indexValuation({ date: '2026-12-08', close: 5000, stocks, rows, multiples });
+    deepStrictEqual(ix.sectors.map(s => [s.sector, s.weight]), [['Financial Services', 0.9], ['Basic Materials', 0.1]]);
+    const fin = ix.sectors[0];
+    strictEqual(fin.pe, Math.round(100 * 0.9 / 0.075) / 100);   // 0.6×0.1 + 0.3×0.05 = 0.075 over 0.9
+    // The miner's earnings net to a loss: no P/E, rather than a negative one.
+    strictEqual(ix.sectors[1].pe, null);
+    strictEqual(ix.sectors[1].pb, 1);
+  });
+
+  test('a company with no figures is left out of coverage, never counted as zero', () => {
+    const ix = indexValuation({ date: 'd', close: 1, stocks: [...stocks, ['DDDD', 0, 0, 10000, null]], rows, multiples });
+    strictEqual(ix.coverage.earnings, 0.5);
+    strictEqual(ix.pe, Math.round(100 / 0.065) / 100);
+    strictEqual(indexValuation({ date: 'd', close: 1, stocks: [], rows, multiples }), null);
+  });
+});
+
+describe('mergeIndexHistory', () => {
+  test('appends a new session in date order and replaces a re-run of the same one', () => {
+    const h = [['2026-12-07', 5400, 9.5, 1.15, 1.1]];
+    const once = mergeIndexHistory(h, { date: '2026-12-08', close: 5352, pe: 9.4, pb: 1.14, worthRatio: 1.14 });
+    deepStrictEqual(once.map(r => r[0]), ['2026-12-07', '2026-12-08']);
+    const again = mergeIndexHistory(once, { date: '2026-12-08', close: 5352, pe: 9.3, pb: 1.14, worthRatio: 1.14 });
+    strictEqual(again.length, 2);
+    strictEqual(again[1][2], 9.3);
+    deepStrictEqual(mergeIndexHistory(null, { date: 'a', close: 1, pe: 2, pb: 3, worthRatio: 4 }), [['a', 1, 2, 3, 4]]);
+  });
+});
+
+describe('parseFundamentals — the currency a company files in now', () => {
+  const line = (date, value, currencyCode) => ({ asOfDate: date, reportedValue: { raw: value }, currencyCode });
+  const answer = series => ({ timeseries: { result: Object.entries(series).map(([field, lines]) => ({ meta: {}, timestamp: [], [field]: lines })) } });
+
+  test('a company that switched to dollars is read in dollars, its rupiah years dropped', () => {
+    // CUAN, as Yahoo serves it: rupiah to 2023, dollars after.
+    const f = parseFundamentals(answer({
+      annualNetIncome: [line('2025-12-31', 134567000, 'USD'), line('2023-12-31', 1.2e12, 'IDR'), line('2024-12-31', 160785000, 'USD')],
+      annualOrdinarySharesNumber: [line('2023-12-31', 1.12e11, 'IDR'), line('2025-12-31', 1.124e11, 'USD')],
+    }));
+    strictEqual(f.currency, 'USD');
+    deepStrictEqual(f.annualNetIncome.map(p => p.date), ['2024-12-31', '2025-12-31']);
+    // A share count is not money: every filing kept, oldest first.
+    deepStrictEqual(f.annualOrdinarySharesNumber.map(p => p.date), ['2023-12-31', '2025-12-31']);
+  });
+
+  test('a rupiah filer is untouched, and nulls and missing values are skipped', () => {
+    const f = parseFundamentals(answer({ annualNetIncome: [line('2024-12-31', 5, 'IDR'), null, { asOfDate: '2025-12-31', reportedValue: {} }] }));
+    strictEqual(f.currency, 'IDR');
+    deepStrictEqual(f.annualNetIncome, [{ date: '2024-12-31', value: 5 }]);
+    deepStrictEqual(parseFundamentals(null), {});
   });
 });

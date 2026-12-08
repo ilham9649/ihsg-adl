@@ -152,6 +152,36 @@ export async function getValuation() {
   };
 }
 
+// ── The index priced as one company ──
+// One item: the latest reading in full (sectors and all) and the history as
+// compact rows, one per session ([date, close, pe, pb, worthRatio], ~50 bytes,
+// so decades fit). Read whole beside `_valuation`; a scan over a key prefix,
+// as sentiment does, would read the whole table on every page load.
+const INDEX_VALUATION_KEY = '_valindex';
+
+export async function getIndexValuation() {
+  const result = await client.send(new GetItemCommand({
+    TableName: TABLE_NAME,
+    Key: { date: { S: INDEX_VALUATION_KEY } },
+  }));
+  return {
+    latest: result.Item?.latest?.S ? JSON.parse(result.Item.latest.S) : null,
+    history: result.Item?.history?.S ? JSON.parse(result.Item.history.S) : [],
+  };
+}
+
+export async function putIndexValuation(latest, history) {
+  await client.send(new PutItemCommand({
+    TableName: TABLE_NAME,
+    Item: {
+      date: { S: INDEX_VALUATION_KEY },
+      updatedAt: { S: new Date().toISOString() },
+      latest: { S: JSON.stringify(latest) },
+      history: { S: JSON.stringify(history) },
+    },
+  }));
+}
+
 // ── Sentiment ──
 // One item PER DAY, like the daily breadth rows, but under a distinct key
 // prefix (`sent#YYYY-MM-DD`) so it can never collide with — or be clobbered

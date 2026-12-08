@@ -4,7 +4,7 @@
 
 import { getAllTickers, IDX_TICKERS } from './lib/tickers.js';
 import { fetchChart, fetchQuotes, computeSeries, isStaleComparison } from './scrapers/yahoo.js';
-import { buildValuations, fetchShareCounts } from './scrapers/valuation.js';
+import { buildValuations, fetchShareCounts, indexValuation, mergeIndexHistory } from './scrapers/valuation.js';
 import { fetchHeadlines, filterToday, wibDateString } from './scrapers/news.js';
 import { scoreSentiment } from './scrapers/sentiment.js';
 import { ma200wSnapshot, summarizeMa200w } from './scrapers/ma200w.js';
@@ -13,7 +13,7 @@ import { foreignSpan } from './scrapers/bandarmology.js';
 import { createLedger, ledgerSpan, rankLedger, ledgerMoves } from './scrapers/ledger.js';
 import { buildFloatSnapshot } from './scrapers/freefloat.js';
 import { invalidateApiCache, CACHE_DAY, CACHE_SHORT } from './lib/cdn.js';
-import { getAllData, batchPutData, deleteDates, putValuation, getValuation, putSentiment, getAllSentiment, putMa200wDaily, getAllMa200wDaily, putMa200wSnapshot, getMa200wSnapshot, putMovers, getMovers, putMoversMonths, getMoversDays, putFloatSnapshot, getFloatSnapshots, getSectors, putSectors, putLedger, getLedger, getTopDay, getBandarmology, getBandarmologyStock, getForeignDays, acquireRefreshLock, releaseRefreshLock, acquireValuationLock, releaseValuationLock, acquireSentimentCooldown, releaseSentimentCooldown } from './lib/db.js';
+import { getAllData, batchPutData, deleteDates, putValuation, getValuation, getIndexValuation, putIndexValuation, putSentiment, getAllSentiment, putMa200wDaily, getAllMa200wDaily, putMa200wSnapshot, getMa200wSnapshot, putMovers, getMovers, putMoversMonths, getMoversDays, putFloatSnapshot, getFloatSnapshots, getSectors, putSectors, putLedger, getLedger, getTopDay, getBandarmology, getBandarmologyStock, getForeignDays, acquireRefreshLock, releaseRefreshLock, acquireValuationLock, releaseValuationLock, acquireSentimentCooldown, releaseSentimentCooldown } from './lib/db.js';
 
 const BASE_HEADERS = {
   'Content-Type': 'application/json',
@@ -299,6 +299,16 @@ async function refreshValuations() {
     }
 
     await putValuation(rows, tickers.length, { rows: multiples, sectors: sectorMedians });
+    // The index as one company, from the same run. Logged, never fatal: the
+    // company figures are already written.
+    try {
+      const index = await refreshIndexValuation(rows, multiples);
+      console.log(index
+        ? `Index ${index.date}: P/E ${index.pe}, P/BV ${index.pb}, worth ${index.worth} on ${index.coverage.worth} of the weight`
+        : 'Index valuation: no session weights on record');
+    } catch (err) {
+      console.error('Index valuation failed:', err);
+    }
     await invalidateApiCache('valuation refresh');
     console.log(`Valuation complete: ${rows.length} valued, ${failed} without usable fundamentals, ${multiples.length} with a P/E or P/BV`);
 
@@ -312,6 +322,24 @@ async function refreshValuations() {
   } finally {
     await releaseValuationLock();
   }
+}
+
+// The IHSG priced as one company (indexValuation), on the latest session's own
+// index weights: the movers' free-float weights, capped, HSC stocks out. The
+// breadth refresh writes them at 17:00 WIB, an hour before this job runs.
+async function refreshIndexValuation(rows, multiples) {
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
+  const monthAgo = new Date(Date.parse(today) - 35 * 864e5).toISOString().slice(0, 10);
+  const [days, sectors, { history }] = await Promise.all([
+    getMoversDays(monthsSpanned(monthAgo, today)), getSectors(), getIndexValuation(),
+  ]);
+  const last = days.filter(d => d.m).sort((a, b) => (a.date < b.date ? -1 : 1)).pop();
+  if (!last) return null;
+  const stocks = Object.entries(last.m).map(([t, [pts, pct, bp]]) => [t, pts, pct, bp ?? null, sectors[t] || null]);
+  const index = indexValuation({ date: last.date, close: last.close, stocks, rows, multiples });
+  if (!index) return null;
+  await putIndexValuation(index, mergeIndexHistory(history, index));
+  return index;
 }
 
 // Free floats change on corporate events (a sell-down, a placement), not with
@@ -420,8 +448,11 @@ export const handler = async (event) => {
     }
 
     if (method === 'GET' && (path === '/api/valuation' || path === '/api/valuation/')) {
-      const { updatedAt, attempted, rows, multiples } = await getValuation();
-      return response(200, { success: true, count: rows.length, attempted, updatedAt, data: rows, multiples }, { cacheable: true });
+      const [{ updatedAt, attempted, rows, multiples }, { latest, history }] = await Promise.all([getValuation(), getIndexValuation()]);
+      return response(200, {
+        success: true, count: rows.length, attempted, updatedAt, data: rows, multiples,
+        index: latest, indexHistory: history,  // the IHSG as one company; null until the job's first run with it
+      }, { cacheable: true });
     }
 
     if (method === 'POST' && (path === '/api/valuation/refresh' || path === '/api/valuation/refresh/')) {

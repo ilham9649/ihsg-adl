@@ -3,142 +3,117 @@ import Base from '../layouts/Base.astro';
 import '../styles/valuation.css';
 ---
 <Base title="Valuation" current="valuation"
-  description="The IDX listing ranked cheapest to dearest by estimated intrinsic value — a DCF for operating companies, excess return for banks and insurers, and P/E and P/BV against each sector's median.">
+  description="What the IHSG costs: its P/E, P/BV and an estimate of its worth, sector by sector, and the same three figures for every listed company.">
 
   <div class="wrap">
     <header class="page-head">
-      <h1>What the listing is worth</h1>
-      <p class="dek">Every company its accounts let us value, ranked by the gap between its price and an estimate of
-        intrinsic worth. These figures rank; they do not price.</p>
-      <p class="page-meta"><b id="valued-count">—</b> of <b id="attempted-count">—</b> companies valued</p>
+      <h1>What the market costs</h1>
+      <p class="dek">The IHSG priced as if it were one company, then every listed company beside it: what you pay for a
+        rupiah of profit, for a rupiah of net assets, and against an estimate of the cash the business will make. These
+        figures compare prices. They do not forecast them.</p>
+      <p class="page-meta">Prices at the close of <b id="price-date">—</b> · <b id="company-count">—</b> companies with
+        accounts, <b id="valued-count">—</b> with an estimate of worth</p>
     </header>
 
-    <section class="hero" aria-label="The board at a glance">
-      <p class="finding" id="spread-finding">Reading the record…</p>
+    <section class="hero" aria-label="The index at a glance">
+      <div class="hero-lead">
+        <div class="hero-label">IHSG price to earnings · <span id="hero-date">latest session</span></div>
+        <div class="hero-figure" id="index-pe">—</div>
+        <div class="hero-verdict" id="index-pe-verdict">Reading the record…</div>
+        <dl class="hero-meta">
+          <div><dt>IHSG close</dt><dd id="index-close">—</dd></div>
+          <div><dt>Earnings yield</dt><dd id="index-yield">—</dd></div>
+          <div class="wide"><dt>Recorded</dt><dd id="index-since">—</dd></div>
+        </dl>
+      </div>
       <div class="tiles">
-        <div class="tile"><div class="tile-label">Below their worth</div><div class="tile-value up" id="n-cheap">—</div><div class="tile-note">Price under the estimate</div></div>
-        <div class="tile"><div class="tile-label">Above their worth</div><div class="tile-value down" id="n-dear">—</div><div class="tile-note">Price over a positive estimate</div></div>
-        <div class="tile"><div class="tile-label">No value</div><div class="tile-value down" id="n-void">—</div><div class="tile-note">Debt or low returns outweigh it</div></div>
-        <div class="tile"><div class="tile-label">Median gap</div><div class="tile-value" id="median-gap">—</div><div class="tile-note">Middle company, worth vs price</div></div>
-        <div class="tile"><div class="tile-label">Cash-flow model</div><div class="tile-value" id="n-dcf">—</div><div class="tile-note">Operating companies (DCF)</div></div>
-        <div class="tile"><div class="tile-label">Excess return</div><div class="tile-value" id="n-ri">—</div><div class="tile-note">Banks and insurers</div></div>
+        <div class="tile"><div class="tile-label">Price to book</div><div class="tile-value" id="index-pb">—</div><svg class="tile-spark" id="spark-pb" aria-hidden="true"></svg><div class="tile-note" id="index-pb-note">Price over net assets</div></div>
+        <div class="tile"><div class="tile-label">Worth, on our estimates</div><div class="tile-value" id="index-worth">—</div><svg class="tile-spark" id="spark-worth" aria-hidden="true"></svg><div class="tile-note" id="index-worth-note">The index level its cash flows support</div></div>
+        <div class="tile"><div class="tile-label">Below their estimate</div><div class="tile-value" id="index-below">—</div><div class="tile-note">Of the index we can estimate, by weight</div></div>
+        <div class="tile"><div class="tile-label">Cheapest sector</div><div class="tile-value word" id="sector-cheap">—</div><div class="tile-note" id="sector-cheap-note">Lowest price to earnings</div></div>
+        <div class="tile"><div class="tile-label">Dearest sector</div><div class="tile-value word" id="sector-dear">—</div><div class="tile-note" id="sector-dear-note">Highest price to earnings</div></div>
+        <div class="tile"><div class="tile-label">Losing money</div><div class="tile-value" id="index-loss">—</div><div class="tile-note">Share of the index by weight</div></div>
       </div>
     </section>
 
-    <section class="figure" aria-labelledby="spread-title">
+    <section class="figure" aria-labelledby="sectors-title">
       <div class="figure-head">
         <span class="figure-no">Fig. I</span>
-        <h2 id="spread-title">The spread of worth</h2>
+        <h2 id="sectors-title">The index, sector by sector</h2>
       </div>
-      <p class="figure-dek">One hairline per company, placed by how many doublings separate its price from its estimated
-        worth. Hover or tap a mark to read its company.</p>
-      <figure class="bare">
-        <figcaption class="spread-readout" id="spread-readout" aria-live="polite">
-          <span class="readout-label">Median company</span>
-          <span class="readout-body">Reading the record…</span>
-        </figcaption>
-        <div class="spread-ends"><span class="cheap">Cheap</span><span class="dear">Dear</span></div>
-        <div class="spread-frame">
-          <svg id="spread-strip" viewBox="0 0 1000 150" preserveAspectRatio="none" role="img" aria-labelledby="spread-alt"></svg>
-          <p id="spread-alt" class="visually-hidden"></p>
-          <div class="spread-axis" id="spread-axis" aria-hidden="true"></div>
-        </div>
-      </figure>
+      <p class="figure-dek">Each sector priced the same way as the index, at its weight in it. Pick a sector to list its
+        companies below.</p>
+      <div class="table-wrap"><table class="data-table sector-table" id="sector-table"></table></div>
       <details class="how">
         <summary>How to read this</summary>
-        <p>The scale doubles at every step, because the gap runs from a few percent to several times over. Left of the
-          fair-value line the company costs less than its estimate; right of it, more. The solid block past the break
-          holds companies whose estimate is under a sixtieth of their price — in effect worth nothing — and is the
-          biggest single group on the board. Filtering the tables below lights up the matching marks.</p>
+        <p><b>P/E</b> is the price paid for a rupiah of a year's profit: 8× means the companies earn an eighth of their
+          price each year. <b>P/BV</b> is the price paid for a rupiah of net assets: under 1× the market values them for
+          less than their books say they hold. Both are the sector's total market value over its total earnings or book,
+          so a company losing money pulls them up, and a sector whose companies lose more than they earn has no P/E.</p>
+        <p><b>Worth</b> is our estimate of what the sector's companies are worth against what they cost: +15% means
+          their cash flows support a price 15% higher. Mining companies in heavy construction, which make no free cash
+          yet, have no estimate, so a sector is left blank where the estimate covers under half of it.</p>
       </details>
     </section>
   </div>
 
   <div class="toolbar">
     <div class="wrap">
-      <span class="toolbar-label" id="model-label">Model</span>
-      <div class="segmented" id="model" role="group" aria-labelledby="model-label">
-        <button type="button" data-model="all" aria-pressed="true">All</button>
-        <button type="button" data-model="dcf" aria-pressed="false">DCF</button>
-        <button type="button" data-model="residual-income" aria-pressed="false">Financials</button>
-      </div>
+      <label class="toolbar-label" for="sector-select">Sector</label>
+      <select id="sector-select" class="btn">
+        <option value="">Every sector</option>
+      </select>
       <span class="spacer"></span>
       <input type="search" id="search-input" class="search" placeholder="Ticker or company…" aria-label="Filter by ticker or company name">
     </div>
   </div>
 
   <div class="wrap">
-    <section class="figure" aria-label="Rankings">
-      <div class="tabs-head">
-        <div class="tabs" role="tablist" aria-label="Choose a table">
-          <button type="button" role="tab" id="tab-a" aria-pressed="true" aria-selected="true" aria-controls="panel-a">Cheapest to dearest</button>
-          <button type="button" role="tab" id="tab-b" aria-pressed="false" aria-selected="false" aria-controls="panel-b">What it pays vs. what it's worth</button>
-          <button type="button" role="tab" id="tab-c" aria-pressed="false" aria-selected="false" aria-controls="panel-c">Against its sector</button>
-        </div>
+    <section class="figure" aria-labelledby="companies-title">
+      <div class="figure-head">
+        <span class="figure-no">Fig. II</span>
+        <h2 id="companies-title">Company by company</h2>
       </div>
-
-      <div id="panel-a" role="tabpanel" aria-labelledby="tab-a">
-        <div class="table-tools">
-          <p class="figure-dek flush">Most upside first. Click a heading to re-sort; hover one for what it measures.</p>
-          <span class="table-count" id="row-count"></span>
-        </div>
-        <div class="table-wrap"><table id="data-table" class="data-table"></table></div>
-        <div class="table-more"><button type="button" class="btn" id="row-more" hidden>Show all</button></div>
+      <div class="table-tools">
+        <p class="figure-dek flush">The index's heaviest members first. Click a heading to sort by it. A P/E or P/BV
+          names its sector's median when you hover it.</p>
+        <span class="table-count" id="row-count"></span>
       </div>
-
-      <div id="panel-b" role="tabpanel" aria-labelledby="tab-b" hidden>
-        <div class="table-tools">
-          <p class="figure-dek flush">The same companies valued again from dividends actually paid. A wide gap means
-            it keeps far more than it pays out — a reading, not an error.</p>
-          <span class="table-count" id="ddm-count"></span>
-        </div>
-        <div class="table-wrap"><table id="ddm-table" class="data-table"></table></div>
-        <div class="table-more"><button type="button" class="btn" id="ddm-more" hidden>Show all</button></div>
-      </div>
-
-      <div id="panel-c" role="tabpanel" aria-labelledby="tab-c" hidden>
-        <div class="table-tools">
-          <p class="figure-dek flush">What each share would cost at its sector's median P/E and P/BV. Cheapest against its
-            sector's earnings first. A loss-maker has no P/E but keeps its P/BV, so this table reaches companies the
-            models above leave out.</p>
-          <span class="table-count" id="mult-count"></span>
-        </div>
-        <dl class="sector-medians" id="sector-medians" aria-label="Sector medians"></dl>
-        <div class="table-wrap"><table id="mult-table" class="data-table"></table></div>
-        <div class="table-more"><button type="button" class="btn" id="mult-more" hidden>Show all</button></div>
-      </div>
+      <div class="table-wrap"><table id="data-table" class="data-table"></table></div>
+      <div class="table-more"><button type="button" class="btn" id="row-more" hidden>Show all</button></div>
     </section>
 
     <section class="figure" aria-labelledby="method-title">
       <div class="figure-head">
         <span class="figure-no">Method</span>
-        <h2 id="method-title">Terms of the estimate</h2>
+        <h2 id="method-title">How the figures are made</h2>
       </div>
       <dl class="method">
-        <div><dt>Discount rate</dt><dd><b>13%</b> on every company — the Indonesian ten-year yield plus an equity risk
-          premium. One rate for all, which treats a utility and a mining junior as equally risky. They are not.</dd></div>
-        <div><dt>Growth</dt><dd><b>Five years</b>, then <b>4%</b> forever. Operating companies grow at their own revenue
-          rate, capped at 15%; financials at what they retain from earnings.</dd></div>
-        <div><dt>Cash flow</dt><dd>The <b>median</b> of the filed years, never the latest. One asset sale must not become a
-          perpetuity.</dd></div>
-        <div><dt>Accounts</dt><dd>The <b>last four quarters</b> where a company files them cleanly, the last full
-          <b>financial year</b> otherwise. Every row prints the period it rests on.</dd></div>
+        <div><dt>Weights</dt><dd>The IHSG's own: <b>free float</b>, no company above <b>9%</b>, the stocks IDX has
+          removed for concentrated holdings left out. The same weights as Who moved it on the Market Map.</dd></div>
+        <div><dt>Earnings</dt><dd>The <b>last four quarters</b> where a company files them cleanly, the last full
+          <b>financial year</b> otherwise. A one-off gain counts in full, so check a very low P/E against the accounts.</dd></div>
+        <div><dt>Book</dt><dd>Shareholders' equity from the <b>latest balance sheet</b>, over the shares then on issue.</dd></div>
+        <div><dt>Worth</dt><dd>Future cash discounted at <b>13%</b> a year: five years at the company's own growth rate,
+          then <b>4%</b> for ever. One rate for every company, which treats a utility and a mining junior as equally
+          risky. They are not.</dd></div>
       </dl>
       <div class="prose-cols">
-        <p><b>Operating companies</b> are valued on a two-stage DCF: five years of free cash flow, a closing value for
-          everything after, debt subtracted and cash added to reach what the shareholders own.</p>
-        <p><b>Banks and insurers</b> cannot be. Their reported free cash flow is deposit and lending flow — the balance
-          sheet, not the business. They are valued on excess return instead: book value, plus whatever they earn above
-          their cost of equity. Which model a company gets is decided by its Yahoo Finance sector.</p>
-        <p><b>Companies are missing</b> when they lose money, file nothing, or carry no sector. Without the sector we
-          cannot tell which model applies, and a wrong model is worse than no number.</p>
-        <p><b>The dividend table</b> is a cross-check, not a third model. Only companies with a dividend history and a
-          positive main estimate appear in it.</p>
-        <p><b>Against its sector</b> asks a different question: not what a company is worth on its own cash, but what the
-          market pays for the same earnings (P/E) or book value (P/BV) elsewhere in its Yahoo Finance sector. The
-          benchmark is the sector's median, over at least five companies with a positive figure. It needs no forecast,
-          so it reaches loss-makers with a positive book value. But a whole sector can be dear at once, and then its
-          median is dear too: cheap here means cheap against its peers, not cheap.</p>
+        <p><b>The index as one company.</b> Its P/E is the total market value of its members over their total earnings,
+          each at its index weight, which is how the index itself would report them. An average of the companies'
+          own P/Es would let one stock on 800× set the figure.</p>
+        <p><b>Operating companies</b> are estimated from free cash flow: the median of the years they have filed, grown
+          five years, then a closing value, less debt and plus cash. The median, because one asset sale must not
+          become a perpetuity.</p>
+        <p><b>Banks and insurers</b> cannot be. Their reported cash flow is deposits and loans moving, not the business.
+          They are estimated from what they earn above the 13% their shareholders could get elsewhere: a bank earning
+          exactly that is worth exactly its book.</p>
+        <p><b>Some companies have no estimate</b>: those losing money, those without free cash flow, and those Yahoo
+          Finance gives no sector or too few filings. They still have a P/E or a P/BV where the accounts allow. The
+          index's worth rests only on the companies estimated, and says what share of it that is.</p>
+        <p><b>What it cannot tell you.</b> A cheap market can get cheaper, and a whole sector can be dear at once. The
+          accounts come from Yahoo Finance, which can lag a filing or miss a share split: a company far off the rest of
+          its sector is usually a data problem before it is a bargain.</p>
       </div>
     </section>
   </div>
