@@ -41,13 +41,14 @@
 /* A loss, a negative book, no estimate: stated, but quietly. */
 .td-faint { color: var(--ink-faint); }
 
-/* The sector picker sits in the toolbar beside the search. */
-.toolbar select.btn { padding-right: 6px; max-width: 220px; }
+/* No sticky toolbar on this page: the sector and the search sit in Fig. II's
+   own controls, so nothing sticky stands between the header and the page. */
+:root { --toolbar-h: 0px; }
 
 /* ── Fig. II: every company against the index ──────────────── */
 .bx-controls { display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; margin: 4px 0 18px; }
 .bx-caption { flex: 1 0 100%; margin: 0; font: italic 400 1rem/1.3 var(--text); color: var(--ink-soft); }
-#universe { margin-left: auto; }
+.bx-controls .search { margin-left: auto; }
 /* The screen: four ceilings and floors, in one quiet row under the switch. */
 .bx-screen {
   display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px;
@@ -61,7 +62,6 @@
 .bx-cut { fill: var(--ink); fill-opacity: .045; }
 .bx-cut-edge { stroke: var(--ink-soft); stroke-dasharray: 2 3; }
 .segmented button:disabled { opacity: .4; cursor: default; }
-.bx-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 0 36px; align-items: start; }
 .bx-chart { min-width: 0; }
 .bx-readout {
   margin: 0 0 4px; min-height: 1.5em;
@@ -108,19 +108,29 @@
 }
 @media (prefers-reduced-motion: reduce) { .bx-dot.slide { transition: none; } }
 
-/* The company picked: its four figures, each against its sector. */
+/* The company picked, in a band under the chart: who it is on the left, its
+   four figures side by side, each against its sector. Under the chart rather
+   than beside it, so the chart has the width and the page no empty column. */
 .company-card {
-  position: sticky; top: calc(var(--bar-h) + var(--toolbar-h) + 16px);
-  margin-top: 26px; padding: 18px 20px 16px;
+  display: grid; grid-template-columns: minmax(180px, 1fr) minmax(0, 3.4fr); gap: 0 28px;
+  margin-top: 14px; padding: 18px 20px 16px;
   background: var(--surface); border: 1px solid var(--rule); border-radius: var(--radius);
 }
+.cc-head { grid-column: 1; grid-row: 1; }
+.cc-meta { grid-column: 1; grid-row: 2; }
+.cc-asof { grid-column: 1; grid-row: 3; align-self: end; }
+.cc-flag { grid-column: 1 / -1; }
+.cc-empty { grid-column: 1 / -1; }
 .cc-code { margin: 0; font: 600 .74rem/1 var(--mono); letter-spacing: .1em; color: var(--gold); }
 .cc-name { margin: 6px 0 4px; font: 600 1.35rem/1.15 var(--display); letter-spacing: -.01em; }
 .cc-meta { margin: 0 0 14px; font-size: .92rem; color: var(--ink-soft); }
-.cc-figs { margin: 0; border-top: 1px solid var(--ink); }
-.cc-figs > div { display: grid; grid-template-columns: 6.6rem minmax(0, 1fr); gap: 10px; padding: 10px 8px; margin: 0 -8px; border-bottom: 1px solid var(--rule-soft); }
+.cc-figs {
+  grid-column: 2; grid-row: 1 / span 3;
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0;
+}
+.cc-figs > div { padding: 2px 14px 6px; border-left: 1px solid var(--rule-soft); border-radius: 2px; }
 .cc-figs > div.on { background: color-mix(in srgb, var(--gold) 11%, transparent); }
-.cc-figs dt { font: 500 .68rem/1.4 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft); padding-top: 4px; }
+.cc-figs dt { margin-bottom: 6px; font: 500 .68rem/1.4 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft); padding-top: 4px; }
 .cc-figs dd { margin: 0; min-width: 0; }
 .cc-figs dd b { display: block; font: 600 1.12rem/1.2 var(--mono); }
 .cc-figs dd span { display: block; margin-top: 3px; font-size: .9rem; line-height: 1.35; color: var(--ink-soft); }
@@ -141,9 +151,13 @@
 .table-view > summary span { color: var(--ink-faint); }
 
 @media (max-width: 960px) {
-  .bx-layout { grid-template-columns: 1fr; }
-  .company-card { position: static; margin-top: 18px; }
-  /* The card is below the chart now: the one-line reading stays in view. */
+  /* The card stacks: who it is, then its figures two by two. */
+  .company-card { grid-template-columns: 1fr; }
+  .cc-head, .cc-meta, .cc-asof, .cc-figs { grid-column: 1; grid-row: auto; }
+  .cc-figs { grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--ink); }
+  .cc-figs > div { border-left: 0; border-bottom: 1px solid var(--rule-soft); padding: 10px 8px; border-radius: 0; }
+  .cc-figs > div:nth-child(odd) { border-right: 1px solid var(--rule-soft); }
+  /* Under the chart, on a long phone page: the one-line reading stays in view. */
   .bx-readout {
     position: sticky; top: calc(var(--bar-h) + var(--toolbar-h)); z-index: 2;
     margin: 0 calc(-1 * var(--gutter)) 4px; padding: 8px var(--gutter);
@@ -166,10 +180,11 @@
   .sector-pick { min-height: 44px; }
   .toolbar select.btn { height: 44px; flex: 1 1 auto; max-width: none; }
   .bx-svg { height: 560px; }
-  .bx-screen { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
-  .screen-label, .screen-count { grid-column: 1 / -1; }
-  .screen-field { justify-content: space-between; }
-  .screen-field select.btn { height: 44px; flex: 1 1 auto; }
+  .bx-screen { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+  .screen-label, .screen-count, .screen-sector { grid-column: 1 / -1; }
+  .screen-field { justify-content: space-between; min-width: 0; }
+  .screen-field select.btn { height: 44px; flex: 1 1 auto; min-width: 0; width: 100%; }
+  .bx-controls .search { flex: 1 1 100%; width: 100%; height: 44px; margin-left: 0; }
   #screen-clear { grid-column: 1 / -1; margin-left: 0; height: 44px; }
   /* Two tiles a row leave no room beside the figure: the trend goes under it. */
   .hero .tile-spark { grid-row: 4; grid-column: 1 / -1; width: 100%; height: 24px; margin-top: 8px; }
