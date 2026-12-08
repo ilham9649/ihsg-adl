@@ -3,8 +3,9 @@
 // ES-module port of frontend/breadth-chart.js. Differences: `legend: false`
 // drops the on-canvas legend (the page draws its own, once), `colors`
 // overrides the palette, and hover runs on pointer events so touch works.
-// panel option: 'price' (IHSG candlesticks) | 'series' (an oscillating breadth
-//   line, e.g. % Advancing). For 'series' pass { field, label, ref, unit }.
+// panel option: 'price' (IHSG candlesticks, with volume bars beneath when rows
+//   carry ihsgVolume) | 'series' (an oscillating breadth line, e.g. % Advancing).
+//   For 'series' pass { field, label, ref, unit }.
 //   Use two instances for two separate charts. No build step, no plugins.
 // ──────────────────────────────────────────────
 const el = (tag, cls, text) => {
@@ -13,6 +14,15 @@ const el = (tag, cls, text) => {
   if (text != null) n.textContent = text;
   return n;
 };
+
+/** A trading volume, compact: 25.31B, 840.20M. */
+export function fmtVolume(v) {
+  if (v == null || !(v > 0)) return '—';
+  if (v >= 1e12) return (v / 1e12).toFixed(2) + 'T';
+  if (v >= 1e9) return (v / 1e9).toFixed(2) + 'B';
+  if (v >= 1e6) return (v / 1e6).toFixed(2) + 'M';
+  return Math.round(v).toLocaleString('en-US');
+}
 
 export class BreadthChart {
   constructor(canvas, tooltip, opts = {}) {
@@ -77,6 +87,9 @@ export class BreadthChart {
       cross: 'rgba(29,24,19,0.35)',
       wickUp: 'rgba(47,107,79,0.9)',
       wickDown: 'rgba(176,57,44,0.9)',
+      volUp: 'rgba(47,107,79,0.42)',
+      volDown: 'rgba(176,57,44,0.42)',
+      volAvg: 'rgba(29,24,19,0.6)',
       bg: '#fbf8f2',
       ...(opts.colors || {}),
     };
@@ -231,12 +244,17 @@ export class BreadthChart {
   _drawPrice(rows, p) {
     const ctx = this.ctx;
     const n = rows.length;
+    // Volume, where the rows carry it, takes the bottom of the plot under the
+    // candles; with none (history not filled yet) the candles keep it all.
+    const volMax = rows.reduce((m, r) => (r.ihsgVolume > m ? r.ihsgVolume : m), 0);
+    const pc = volMax > 0 ? { ...p, h: Math.round(p.h * 0.76) } : p;
     const hiArr = rows.map(r => r.ihsgHigh ?? r.ihsg ?? null).filter(v => v != null);
     const loArr = rows.map(r => r.ihsgLow ?? r.ihsg ?? null).filter(v => v != null);
     const hasOHLC = rows.some(r => r.ihsgOpen != null && r.ihsgHigh != null);
-    const scale = (hasOHLC && hiArr.length) ? this._scale(Math.min(...loArr), Math.max(...hiArr), p.h) : null;
+    const scale = (hasOHLC && hiArr.length) ? this._scale(Math.min(...loArr), Math.max(...hiArr), pc.h) : null;
 
-    this._drawGrid(p);
+    this._drawGrid(pc);
+    if (volMax > 0) this._drawVolume(rows, volMax, p, pc);
     if (scale) {
       const cw = Math.max(1, (p.w / n) * 0.7);
       for (let i = 0; i < n; i++) {
@@ -257,7 +275,7 @@ export class BreadthChart {
       ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
       for (const t of this._niceTicks(scale.lo, scale.hi, 5)) {
         const y = p.y + scale.y(t);
-        if (y < p.y || y > p.y + p.h) continue;
+        if (y < pc.y || y > pc.y + pc.h) continue;
         ctx.fillText(this._fmt(t), p.x + p.w + 6, y);
       }
     }
@@ -267,6 +285,42 @@ export class BreadthChart {
       ctx.fillStyle = this.col.axis; ctx.font = '600 10px JetBrains Mono, monospace';
       ctx.fillText('IHSG', p.x + 4, p.y + 2);
     }
+  }
+
+  // Volume bars from the plot's floor, coloured like their candles, scaled to
+  // the busiest session shown; the 20-session average (ihsgVolumeAvg20, which
+  // the page computes over its full history) is the line through them.
+  _drawVolume(rows, volMax, p, pc) {
+    const ctx = this.ctx;
+    const n = rows.length;
+    const top = pc.y + pc.h + Math.round(p.h * 0.05);
+    const bot = p.y + p.h;
+    const y = v => bot - (bot - top) * (v / volMax);
+    const cw = Math.max(1, (p.w / n) * 0.7);
+    for (let i = 0; i < n; i++) {
+      const r = rows[i];
+      if (!(r.ihsgVolume > 0)) continue;
+      const up = r.ihsgOpen == null || r.ihsg >= r.ihsgOpen;
+      ctx.fillStyle = up ? this.col.volUp : this.col.volDown;
+      const yt = y(r.ihsgVolume);
+      ctx.fillRect(this._xAt(i, n, p) - cw / 2, yt, cw, Math.max(1, bot - yt));
+    }
+    ctx.strokeStyle = this.col.volAvg; ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    let pen = false;
+    for (let i = 0; i < n; i++) {
+      const a = rows[i].ihsgVolumeAvg20;
+      if (!(a > 0)) { pen = false; continue; }
+      const x = this._xAt(i, n, p);
+      if (pen) ctx.lineTo(x, y(a)); else ctx.moveTo(x, y(a));
+      pen = true;
+    }
+    ctx.stroke();
+    ctx.fillStyle = this.col.text; ctx.font = '11px JetBrains Mono, monospace';
+    ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+    ctx.fillText(this._fmt(volMax), p.x + p.w + 6, top);
+    ctx.fillStyle = this.col.axis; ctx.font = '600 10px JetBrains Mono, monospace';
+    ctx.fillText('VOLUME', p.x + 4, top);
   }
 
   _drawSeries(rows, p) {
@@ -489,6 +543,18 @@ export class BreadthChart {
         if (chg != null) cb.style.color = chg >= 0 ? this.col.up : this.col.down;
         chgRow.appendChild(cb);
         tip.appendChild(chgRow);
+      }
+      if (r.ihsgVolume > 0) {
+        const vrow = el('div', 'bc-row');
+        vrow.appendChild(el('span', null, 'vol'));
+        vrow.appendChild(el('b', null, fmtVolume(r.ihsgVolume)));
+        tip.appendChild(vrow);
+        if (r.ihsgVolumeAvg20 > 0) {
+          const arow = el('div', 'bc-row');
+          arow.appendChild(el('span', null, 'vs 20d avg'));
+          arow.appendChild(el('b', null, (r.ihsgVolume / r.ihsgVolumeAvg20).toFixed(2) + '×'));
+          tip.appendChild(arow);
+        }
       }
     } else {
       const val = r[this.field];

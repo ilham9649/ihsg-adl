@@ -5,7 +5,7 @@
 // ‹ date › navigator, or a click on any candle) or Date range (From / To).
 // The breadth indicators live on their own page (breadth.js).
 // ──────────────────────────────────────────────
-import { BreadthChart } from './breadth-chart.js';
+import { BreadthChart, fmtVolume } from './breadth-chart.js';
 import { API_BASE, getJson, setFreshness, setFreshnessError, debounce } from './shared.js';
 import { renderHeatmap } from './heatmap.js';
 import { computeRotation, renderRotation } from './rotation.js';
@@ -46,6 +46,7 @@ async function fetchData() {
     const data = await getJson('/api/ad');
     if (!data.success || !data.data?.length) { setFreshness(null); return; }
     allData = data.data;
+    attachVolumeAvg(allData);
     setFreshness(allData[allData.length - 1].date);
     session = allData[allData.length - 1].date;
     // The pickers offer only the year the page can read.
@@ -69,6 +70,21 @@ function renderAll() {
   renderHero();
   renderPanels(data);
   linkMovers(data);
+}
+
+// The index volume's 20-session average, over the full history so the
+// candles' first sessions have one too: the chart's line, and the headline's
+// "× 20-day avg". Null until 20 sessions in a row carry a volume.
+const VOL_AVG = 20;
+function attachVolumeAvg(rows) {
+  let sum = 0, valid = 0;
+  for (let i = 0; i < rows.length; i++) {
+    const v = rows[i].ihsgVolume;
+    if (v > 0) { sum += v; valid++; }
+    const out = rows[i - VOL_AVG]?.ihsgVolume;
+    if (out > 0) { sum -= out; valid--; }
+    rows[i].ihsgVolumeAvg20 = valid === VOL_AVG ? sum / VOL_AVG : null;
+  }
 }
 
 // ── The candles ──
@@ -113,6 +129,9 @@ function renderHero() {
   } else verdict.textContent = '';
   setText('hero-range-label', "Day's range");
   setText('hero-range', row.ihsgLow != null ? `${fmtIdx(row.ihsgLow)} – ${fmtIdx(row.ihsgHigh)}` : '—');
+  setText('hero-volume-label', 'Volume');
+  setText('hero-volume', !(row.ihsgVolume > 0) ? '—'
+    : fmtVolume(row.ihsgVolume) + (row.ihsgVolumeAvg20 > 0 ? ` · ${(row.ihsgVolume / row.ihsgVolumeAvg20).toFixed(2)}× 20-day avg` : ''));
   setText('hero-pctadv-label', '% Advancing');
   setText('hero-pctadv', row.pctAdvancing != null ? row.pctAdvancing.toFixed(1) + '%' : '—');
 
@@ -142,6 +161,13 @@ function renderHeroRange() {
   const lows = rows.map(d => d.ihsgLow).filter(v => v != null), highs = rows.map(d => d.ihsgHigh).filter(v => v != null);
   setText('hero-range-label', 'Low – high');
   setText('hero-range', lows.length ? `${fmtIdx(Math.min(...lows))} – ${fmtIdx(Math.max(...highs))}` : '—');
+  // Total over the range, and a session's average; says so if some sessions have none.
+  const vols = rows.map(d => d.ihsgVolume).filter(v => v > 0);
+  const volSum = vols.reduce((x, y) => x + y, 0);
+  setText('hero-volume-label', 'Volume, total');
+  setText('hero-volume', !vols.length ? '—'
+    : `${fmtVolume(volSum)} · ${fmtVolume(volSum / vols.length)} a session`
+      + (vols.length < n ? ` (${vols.length} of ${n} sessions)` : ''));
   const pa = rows.map(d => d.pctAdvancing).filter(v => v != null);
   setText('hero-pctadv-label', '% Advancing, avg');
   setText('hero-pctadv', pa.length ? (pa.reduce((x, y) => x + y, 0) / pa.length).toFixed(1) + '%' : '—');

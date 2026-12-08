@@ -31,6 +31,7 @@ const TILES = [
         <div class="hero-verdict" id="hero-move">Awaiting the session</div>
         <dl class="hero-meta">
           <div class="wide"><dt id="hero-range-label">Day's range</dt><dd id="hero-range">—</dd></div>
+          <div class="wide"><dt id="hero-volume-label">Volume</dt><dd id="hero-volume" title="The IHSG's trading volume as Yahoo Finance reports it, against its average over the last 20 sessions">—</dd></div>
           <div><dt id="hero-pctadv-label">% Advancing</dt><dd><a href="/breadth.html" id="hero-pctadv">—</a></dd></div>
           <div><dt id="hero-foreign-label">Foreign net</dt><dd id="hero-foreign" title="Net foreign buying minus selling, across the stocks Stockbit's broker data covers">—</dd></div>
         </dl>
@@ -120,6 +121,9 @@ const TILES = [
       <Fragment slot="how">
         <p>The body of each candle spans open to close, the wick the day's full range. Green closed up, red closed
           down. The <a href="/breadth.html">Breadth &amp; Momentum</a> page checks the index against everyone else.</p>
+        <p>The bars beneath are each session's trading volume, as Yahoo Finance reports it for the index, in its
+          candle's colour; the line through them is the average of the last 20 sessions, so a bar well above it was
+          a busy day. Hover a candle for its volume, or pick a session and read it in the headline.</p>
       </Fragment>
     </Figure>
 
