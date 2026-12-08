@@ -46,7 +46,8 @@
 
 /* ── Fig. II: every company against its sector ─────────────── */
 .bx-controls { display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; margin: 4px 0 18px; }
-.bx-caption { margin: 0; font: italic 400 1rem/1.3 var(--text); color: var(--ink-soft); }
+.bx-caption { flex: 1 0 100%; margin: 0; font: italic 400 1rem/1.3 var(--text); color: var(--ink-soft); }
+#universe { margin-left: auto; }
 .segmented button:disabled { opacity: .4; cursor: default; }
 .bx-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 0 36px; align-items: start; }
 .bx-chart { min-width: 0; }
@@ -63,6 +64,9 @@
 .bx-rule { stroke: var(--rule-soft); }
 .bx-tick { stroke: var(--rule-soft); }
 .bx-centre { stroke: var(--ink); }
+/* Each row's median company: the one mark that differs row to row. */
+.bx-median { stroke: var(--ink); stroke-width: 2px; }
+.bx-median-key { fill: var(--ink); }
 .bx-axis { font: 500 11px var(--mono); fill: var(--ink-faint); }
 .bx-axis-centre { fill: var(--ink); font-weight: 600; }
 .bx-end { font: 600 10px var(--mono); letter-spacing: .08em; text-transform: uppercase; fill: var(--ink-soft); }

@@ -171,6 +171,7 @@ function renderSectors(ix) {
 
 // ══════════════  THE COMPANIES  ══════════════
 let metric = 'pe';
+let universe = 'index';   // IHSG members, or 'all': the whole listing
 // A DCF value past three times the price is usually a data problem (a share split
 // Yahoo hasn't adjusted, a one-off) before it is a bargain: flagged, not ranked.
 const CHECK_GAP = 2;
@@ -286,7 +287,7 @@ function applyFilters() {
   const matches = r => (!sector || r.sector === sector)
     && (!query || r.ticker.toLowerCase().includes(query) || (r.name || '').toLowerCase().includes(query));
   table.render(companies.filter(matches), { reset: true });
-  explorer.draw(companies, { metric, sectors: sectorOrder, sector, query });
+  explorer.draw(companies, { metric, sectors: sectorOrder, sector, query, all: universe === 'all' });
   for (const b of document.querySelectorAll('.sector-pick')) b.setAttribute('aria-pressed', String(b.dataset.sector === sector));
   // A ticker typed in full picks its company.
   const exact = query && companies.find(c => c.ticker.toLowerCase() === query && (!sector || c.sector === sector));
@@ -375,6 +376,11 @@ async function load() {
 }
 
 for (const b of document.querySelectorAll('#metric button')) b.addEventListener('click', () => { if (!b.disabled) setMetric(b.dataset.metric); });
+for (const b of document.querySelectorAll('#universe button')) b.addEventListener('click', () => {
+  universe = b.dataset.universe;
+  for (const o of document.querySelectorAll('#universe button')) o.setAttribute('aria-pressed', String(o === b));
+  applyFilters();
+});
 $('sector-select').addEventListener('change', applyFilters);
 $('search-input').addEventListener('input', debounce(applyFilters, 150));
 
