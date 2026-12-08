@@ -74,11 +74,11 @@ import '../styles/valuation.css';
     <section class="figure" aria-labelledby="companies-title">
       <div class="figure-head">
         <span class="figure-no">Fig. II</span>
-        <h2 id="companies-title">Every company against its sector</h2>
+        <h2 id="companies-title">Every company against the index</h2>
       </div>
-      <p class="figure-dek">One dot per company, in its sector's row, on one scale for every row. The dark tick in each
-        row is its sector's median company: left of it costs less than the sector, right of it more. The bigger the
-        dot, the more of the IHSG it is. Tap one to read it.</p>
+      <p class="figure-dek">One dot per IHSG member, on one scale; the bigger the dot, the more of the index it is. The
+        line is the IHSG itself: left of it a company costs less than the index as a whole, right of it more. Pick a
+        sector to see its companies against their median, or tap a dot to read one.</p>
       <div class="bx-controls">
         <div class="segmented" id="metric" role="group" aria-label="Compare by">
           <button type="button" data-metric="pe" aria-pressed="true">P/E</button>
@@ -90,32 +90,50 @@ import '../styles/valuation.css';
           <button type="button" data-universe="index" aria-pressed="true">IHSG members</button>
           <button type="button" data-universe="all" aria-pressed="false">Whole listing</button>
         </div>
-        <p class="bx-caption" id="metric-caption">Price to earnings. The dark tick in each row is its sector's median company.</p>
+        <p class="bx-caption" id="metric-caption">Price to earnings. The line is the IHSG's own P/E.</p>
+      </div>
+      <div class="bx-screen" role="group" aria-labelledby="screen-label">
+        <span class="screen-label" id="screen-label">Show only</span>
+        <label class="screen-field"><span>P/E</span>
+          <select id="screen-pe" class="btn"><option value="">any</option><option value="5">under 5×</option><option value="8">under 8×</option><option value="10">under 10×</option><option value="12">under 12×</option><option value="15">under 15×</option><option value="20">under 20×</option></select></label>
+        <label class="screen-field"><span>P/BV</span>
+          <select id="screen-pb" class="btn"><option value="">any</option><option value="0.5">under 0.5×</option><option value="0.75">under 0.75×</option><option value="1">under 1×</option><option value="1.5">under 1.5×</option><option value="2">under 2×</option><option value="3">under 3×</option></select></label>
+        <label class="screen-field"><span>Yield</span>
+          <select id="screen-dy" class="btn"><option value="">any</option><option value="0.02">over 2%</option><option value="0.04">over 4%</option><option value="0.05">over 5%</option><option value="0.06">over 6%</option><option value="0.08">over 8%</option><option value="0.1">over 10%</option></select></label>
+        <label class="screen-field"><span>DCF</span>
+          <select id="screen-worth" class="btn"><option value="">any</option><option value="0">above the price</option><option value="0.25">25%+ above</option><option value="0.5">50%+ above</option><option value="1">100%+ above</option></select></label>
+        <span class="screen-count" id="screen-count" aria-live="polite"></span>
+        <button type="button" class="btn" id="screen-clear" hidden>Clear</button>
       </div>
       <div class="bx-layout">
         <div class="bx-chart">
           <p class="bx-readout" id="bx-readout" aria-live="polite">Reading the record…</p>
           <svg id="bx-svg" class="bx-svg" tabindex="0" role="img" aria-labelledby="bx-alt"></svg>
-          <p id="bx-alt" class="visually-hidden">Every IHSG member, or every listed company, placed by its figure in
-            its sector's row, beside the sector's median. Use the arrow keys to move between companies, or the table
-            below for every figure.</p>
+          <p id="bx-alt" class="visually-hidden">Every IHSG member, or every listed company, placed by its figure
+            against the IHSG's own. Use the arrow keys to move between companies, or the table below for every
+            figure.</p>
         </div>
         <aside class="company-card" id="company-card" aria-live="polite" aria-label="The company picked"></aside>
       </div>
       <details class="how">
         <summary>How to read this</summary>
-        <p>Every row shares one scale, in the measure's own units, and each step along it is a doubling: 5×, 10×,
-          20×. A company far left of its row's tick costs a fraction of its sector's median; the ticks themselves show
-          one sector costing more than another. For dividend yield, further right pays more. <b>DCF</b> is measured
-          against the company's own price, not its sector, so it has one line, the price, through every row: left of
-          it the DCF value is above the price (+100% is twice the price).</p>
-        <p>The median is the middle company's figure, so a small company counts as much as a large one. That is why it
-          differs from the sector's P/E in Fig. I, which is the sector's total value over its total earnings.</p>
+        <p>Every company shares one scale, in the measure's own units, and each step along it is a doubling: 5×, 10×,
+          20×. Up and down means nothing: dots only move aside so they don't cover each other. The line is the IHSG
+          priced as one company (Fig. I's total line), so a company left of it costs less than the index as a whole.
+          For dividend yield, further right pays more. <b>DCF</b> is measured against the company's own price, so its
+          line is the price: left of it the DCF value is above the price (+100% is twice the price).</p>
+        <p><b>Show only</b> screens on all four figures at once: a P/E or P/BV under a ceiling, a yield or a DCF
+          value above a floor. A company without the figure (losing money, paying nothing, no DCF value) fails that
+          line. The companies left out fade in the chart and leave the table; on the measure you are looking at, the
+          side the screen leaves out is shaded.</p>
+        <p>Pick a sector, here or in Fig. I, and the rest fade while a dashed line marks the sector's median company:
+          the middle company's figure, each company counted once, which is why it differs from the sector's figure in
+          Fig. I. The card for the company you tap gives all four figures against its sector's median.</p>
         <p>The chart shows the IHSG's members; <b>Whole listing</b> adds the companies outside the index, as fainter dots.
-          Companies past either end of the scale are counted at the row's end; a hollow dot is one of them, shown
-          because you picked or searched for it. Companies with no place on a measure (losing money, paying
-          nothing, no DCF value) are counted beside their sector. Being cheap against your sector is not the same as
-          being cheap: a whole sector can be dear at once, and a very low figure is often a one-off in the accounts.</p>
+          Companies past either end of the scale are counted at that end; a hollow dot is one of them, shown because
+          you picked or searched for it. Companies with no place on a measure (losing money, paying nothing, no DCF
+          value) are counted under the chart. Being cheap is not the same as being a bargain: a very low figure is often
+          a one-off in the accounts.</p>
       </details>
       <details class="table-view">
         <summary>Every company as a table</summary>

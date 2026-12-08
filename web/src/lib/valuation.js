@@ -3,7 +3,7 @@
 // The backend does the valuing (scrapers/valuation.js): each company's P/E,
 // P/BV and estimate of worth, and the IHSG priced as one company from them
 // (indexValuation). This page lays them out: the index and its sectors, then
-// every company against its sector (explorer.js), with a card for the one
+// every company on one scale against the index (explorer.js), with a card for the one
 // picked and the whole record as a folded table.
 // Every name and sector here comes from Yahoo, so all text is set as text.
 // ══════════════════════════════════════════════════════════════════
@@ -171,6 +171,7 @@ function renderSectors(ix) {
 
 // ══════════════  THE COMPANIES  ══════════════
 let metric = 'pe';
+let indexFigures = null;  // the IHSG's own P/E, P/BV and yield: the chart's line
 let universe = 'index';   // IHSG members, or 'all': the whole listing
 // A DCF value past three times the price is usually a data problem (a share split
 // Yahoo hasn't adjusted, a one-off) before it is a bargain: flagged, not ranked.
@@ -280,14 +281,46 @@ const table = dataTable({
   count: $('row-count'), more: $('row-more'), noun: ['company', 'companies'],
 });
 
+// ── The screen: a ceiling on P/E and P/BV, a floor on yield and on how far
+// the DCF value sits above the price. A company without the figure fails
+// that line (a loss-maker has no P/E under 10). '' is any. ──
+const SCREENS = {
+  pe: { pass: (c, t) => c.pe > 0 && c.pe <= t, cut: t => ({ v: t, side: 'right' }) },
+  pb: { pass: (c, t) => c.pb > 0 && c.pb <= t, cut: t => ({ v: t, side: 'right' }) },
+  dy: { pass: (c, t) => c.dy > 0 && c.dy >= t, cut: t => ({ v: t, side: 'left' }) },
+  // The chart's DCF scale is price over DCF value: a gap of t or more is a
+  // ratio of 1 / (1 + t) or less.
+  worth: { pass: (c, t) => c.fairValue > 0 && c.gap >= t, cut: t => ({ v: 1 / (1 + t), side: 'right' }) },
+};
+const screenEls = Object.fromEntries(Object.keys(SCREENS).map(k => [k, $('screen-' + k)]));
+const screen = () => Object.entries(screenEls).filter(([, el]) => el.value !== '').map(([k, el]) => [k, Number(el.value)]);
+
 let sectorOrder = [];
 function applyFilters() {
   const sector = $('sector-select').value;
   const query = $('search-input').value.trim().toLowerCase();
-  const matches = r => (!sector || r.sector === sector)
-    && (!query || r.ticker.toLowerCase().includes(query) || (r.name || '').toLowerCase().includes(query));
-  table.render(companies.filter(matches), { reset: true });
-  explorer.draw(companies, { metric, sectors: sectorOrder, sector, query, all: universe === 'all' });
+  const all = universe === 'all';
+  const limits = screen();
+  const found = r => !query || r.ticker.toLowerCase().includes(query) || (r.name || '').toLowerCase().includes(query);
+  const passes = r => limits.every(([k, t]) => SCREENS[k].pass(r, t));
+  // The table lists what the chart shows: members (or the whole listing),
+  // the sector picked, the screen; a search reaches past the index.
+  const inView = r => (all || r.weight != null || (query && found(r))) && (!sector || r.sector === sector);
+  table.render(companies.filter(r => inView(r) && found(r) && passes(r)), { reset: true });
+  const own = limits.find(([k]) => k === metric);
+  explorer.draw(companies, {
+    metric, index: indexFigures, sector, query, all,
+    pass: limits.length ? passes : null,
+    cut: own ? SCREENS[metric].cut(own[1]) : null,
+  });
+  // How many pass, out of the companies in view.
+  const pool = companies.filter(r => (all || r.weight != null) && (!sector || r.sector === sector));
+  const n = pool.filter(passes).length;
+  const where = sector ? ` in ${sector}` : '';
+  $('screen-count').textContent = limits.length
+    ? `${n} of ${pool.length} ${all ? 'listed companies' : 'IHSG members'}${where} pass`
+    : '';
+  $('screen-clear').hidden = !limits.length;
   for (const b of document.querySelectorAll('.sector-pick')) b.setAttribute('aria-pressed', String(b.dataset.sector === sector));
   // A ticker typed in full picks its company.
   const exact = query && companies.find(c => c.ticker.toLowerCase() === query && (!sector || c.sector === sector));
@@ -353,6 +386,7 @@ async function load() {
     // Valuations move when companies file, but the job runs nightly: a stamp
     // over a few days old means it has stopped.
     setFreshness(payload.updatedAt ? payload.updatedAt.slice(0, 10) : null, { label: 'Valued' });
+    indexFigures = ix ? { pe: ix.pe, pb: ix.pb, dividendYield: ix.dividendYield } : null;
     if (ix) renderIndex(ix, payload.indexHistory || []);
     else {
       $('price-date').textContent = payload.updatedAt ? longDate(payload.updatedAt.slice(0, 10)) : '—';
@@ -382,6 +416,11 @@ for (const b of document.querySelectorAll('#universe button')) b.addEventListene
   applyFilters();
 });
 $('sector-select').addEventListener('change', applyFilters);
+for (const el of Object.values(screenEls)) el.addEventListener('change', applyFilters);
+$('screen-clear').addEventListener('click', () => {
+  for (const el of Object.values(screenEls)) el.value = '';
+  applyFilters();
+});
 $('search-input').addEventListener('input', debounce(applyFilters, 150));
 
 load();
