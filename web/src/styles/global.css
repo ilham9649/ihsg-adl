@@ -431,6 +431,8 @@ p { text-wrap: pretty; }
   /* Fingers, not cursors: every control at least 44px tall (WCAG 2.5.5). */
   .segmented, .tabs { flex-wrap: wrap; overflow-x: visible; }
   .segmented button, .tabs button { min-height: 44px; padding-left: 14px; padding-right: 14px; }
+  /* Eight periods don't fit one row at 44px: two even rows, not seven and a stray. */
+  #period { display: grid; grid-template-columns: repeat(4, 1fr); }
   .movers-btn, .movers-input, .btn, .toolbar .search { height: 44px; }
   .movers-btn { width: 44px; }
   .link-btn { min-height: 44px; margin-top: 0; }
