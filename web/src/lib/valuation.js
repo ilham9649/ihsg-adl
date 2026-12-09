@@ -8,7 +8,7 @@
 // Every name and sector here comes from Yahoo, so all text is set as text.
 // ══════════════════════════════════════════════════════════════════
 import { getJson, setFreshness, setFreshnessError, debounce, sparkline } from './shared.js';
-import { dateText, pctOf, whole, times } from './format.js';
+import { dateText, pctOf, whole, times, shortName } from './format.js';
 import { dataTable } from './table.js';
 import { mount, METRICS } from './explorer.js';
 
@@ -23,11 +23,6 @@ const share = (v, dp = 0) => v == null ? '—' : (v * 100).toFixed(dp) + '%';
 const tone = v => v == null ? null : (v >= 0 ? 'td-positive' : 'td-negative');
 const yieldOf = (v, dp = 1) => v == null ? '—' : (v * 100).toFixed(dp) + '%';
 // "PT Semen Indonesia (Persero) Tbk" → "Semen Indonesia (Persero)", and
-// "Perusahaan Perseroan (Persero) PT Telekomunikasi Indonesia Tbk" →
-// "Telekomunikasi Indonesia": the legal form is on every name and pushes the
-// figures off screen.
-const shortName = n => (n || '—').replace(/^Perusahaan Perseroan \(Persero\)\s+/i, '')
-  .replace(/^PT\.?\s+/i, '').replace(/,?\s+Tbk\.?$/i, '');
 const $ = id => document.getElementById(id);
 
 // ══════════════  THE INDEX  ══════════════

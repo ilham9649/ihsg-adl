@@ -1,103 +1,156 @@
 ---
 import Base from '../layouts/Base.astro';
-import Figure from '../components/Figure.astro';
+import '../styles/explorer.css';
+import '../styles/trend.css';
 ---
 <Base title="Trend Line" current="trend"
-  description="How much of the IDX listing is testing its own 200-week moving average, and how much has broken below it.">
+  description="The IHSG and every IDX stock against its own 200-week moving average: how far above or below it, which way it is heading, and who has just crossed it.">
 
   <div class="wrap">
     <header class="page-head">
-      <h1>Who's testing their 200-week average</h1>
-      <p class="dek">A stock's 200-week average — its price over roughly the last 3.8 years — is a slow line long-term
-        holders watch as support. This page counts how many stocks sit right at their own line, and how many have
-        broken below it.</p>
-      <p class="page-meta"><b id="universe-count">—</b> stocks with a 200-week line</p>
+      <h1>The market against its 200-week line</h1>
+      <p class="dek">A stock's 200-week average is its price over roughly the last 3.8 years: a slow line long-term
+        holders watch. This page puts the IHSG and every stock against its own line: how far above or below it, which
+        way it is heading, and who has just crossed it. It says where prices stand, not where they go next.</p>
+      <p class="page-meta">Prices at the close of <b id="price-date">—</b> · <b id="universe-count">—</b> stocks with a
+        200-week line, <b id="member-count">—</b> of them in the IHSG</p>
     </header>
 
-    <section class="hero" aria-label="Latest reading">
+    <section class="hero" aria-label="The index against its line">
       <div class="hero-lead">
-        <div class="hero-label">Within 5% of their line · <span id="hero-date">latest session</span></div>
-        <div class="hero-figure" id="near-pct">—</div>
-        <div class="hero-verdict" id="near-verdict">Reading the record…</div>
+        <div class="hero-label">IHSG against its line · <span id="hero-date">latest session</span></div>
+        <div class="hero-figure" id="ihsg-dist">—</div>
+        <div class="hero-verdict" id="ihsg-verdict">Reading the record…</div>
         <dl class="hero-meta">
-          <div><dt>A year ago</dt><dd id="near-year">—</dd></div>
-          <div><dt>On record</dt><dd><span id="near-pctile">—</span> pctile</dd></div>
+          <div><dt>IHSG close</dt><dd id="ihsg-close">—</dd></div>
+          <div><dt>Its line</dt><dd id="ihsg-line">—</dd></div>
+          <div><dt>Lowest since 2014</dt><dd id="ihsg-low">—</dd></div>
+          <div><dt>Highest since 2014</dt><dd id="ihsg-high">—</dd></div>
         </dl>
       </div>
       <div class="tiles">
-        <div class="tile"><div class="tile-label">Near the line</div><div class="tile-value" id="n-near">—</div><svg class="tile-spark" id="near-spark" aria-hidden="true"></svg><div class="tile-note">Within ±5%, either side</div></div>
-        <div class="tile"><div class="tile-label">Below the line</div><div class="tile-value down" id="n-below">—</div><svg class="tile-spark" id="below-spark" aria-hidden="true"></svg><div class="tile-note"><span id="pct-below">—</span> of the universe</div></div>
-        <div class="tile"><div class="tile-label">Above the line</div><div class="tile-value up" id="n-above">—</div><div class="tile-note"><span id="pct-above">—</span> of the universe</div></div>
-        <div class="tile"><div class="tile-label">Broken deep</div><div class="tile-value down" id="n-deep">—</div><div class="tile-note">More than 30% below</div></div>
-        <div class="tile"><div class="tile-label">Median distance</div><div class="tile-value" id="median-dist">—</div><div class="tile-note">Middle stock vs its line</div></div>
-        <div class="tile"><div class="tile-label">Far above</div><div class="tile-value up" id="n-far">—</div><div class="tile-note">More than 50% above</div></div>
+        <div class="tile"><div class="tile-label">Stocks above their line</div><div class="tile-value" id="above-pct">—</div><svg class="tile-spark" id="above-spark" aria-hidden="true"></svg><div class="tile-note" id="above-note">One vote each</div></div>
+        <div class="tile"><div class="tile-label">IHSG weight above</div><div class="tile-value" id="above-w">—</div><div class="tile-note" id="above-w-note">Members above their own line, by weight</div></div>
+        <div class="tile"><div class="tile-label">Near the line</div><div class="tile-value" id="n-near">—</div><div class="tile-note">Within 5% of it, either side</div></div>
+        <div class="tile"><div class="tile-label">Climbed above, 4 weeks</div><div class="tile-value up" id="n-up">—</div><div class="tile-note" id="n-up-note">Crossed from below</div></div>
+        <div class="tile"><div class="tile-label">Fell below, 4 weeks</div><div class="tile-value down" id="n-down">—</div><div class="tile-note" id="n-down-note">Crossed from above</div></div>
+        <div class="tile"><div class="tile-label">The median stock</div><div class="tile-value" id="median-dist">—</div><div class="tile-note">The middle stock against its line</div></div>
       </div>
     </section>
 
-    <div class="figure-grid">
-      <Figure no="Fig. I" title="Testing the line" chart="near" size="short"
-        dek="Share of stocks within 5% of their own 200-week average, day by day." />
-      <Figure no="Fig. II" title="Below the line" chart="below" size="short"
-        dek="Share trading under their own 200-week average. Above 50%, most of the market is." />
-    </div>
-
-    <!-- The numbers behind Fig. I and II: one row per day, market-wide. It
-         lists days, not stocks, so it sits with the charts it feeds rather
-         than beside the stock table and its filters. -->
-    <details class="how numbers">
-      <summary>Show the numbers, day by day</summary>
-      <div class="table-tools spaced">
-        <input type="search" id="trend-date-filter" class="search" placeholder="Find a day — 2026-03…" aria-label="Filter the daily record by date">
-        <span class="table-count" id="trend-count"></span>
+    <section class="figure" aria-labelledby="history-title">
+      <div class="figure-head">
+        <span class="figure-no">Fig. I</span>
+        <h2 id="history-title">The market against the line since 2014</h2>
+        <div class="figure-legend">
+          <div class="segmented" id="span" role="group" aria-label="Period shown">
+            <button type="button" data-span="52" aria-pressed="false">1Y</button>
+            <button type="button" data-span="260" aria-pressed="false">5Y</button>
+            <button type="button" data-span="all" aria-pressed="true">All</button>
+          </div>
+        </div>
       </div>
-      <div class="table-wrap"><table id="trend-table" class="data-table no-toolbar"></table></div>
-      <div class="table-more"><button type="button" class="btn" id="trend-more" hidden>Show all</button></div>
-    </details>
-
-    <Figure no="Fig. III" title="Where every stock sits"
-      dek="Each bar counts the stocks in a 5% band of distance from their own line. Gold is the ±5% band this page calls near.">
-      <div class="readout-line">
-        <span class="kicker" id="hist-label">Distribution</span>
-        <span id="hist-readout">Hover a bar to read it.</span>
+      <p class="figure-dek">Week by week: above, how far the IHSG sits from its own line; below, the share of stocks
+        above theirs. Hover either to read both.</p>
+      <p class="pane-title">The IHSG against its line</p>
+      <div class="chart short">
+        <div class="chart-host" id="ihsg-chart" role="img" aria-label="The IHSG's distance from its 200-week line, week by week"></div>
+        <div class="bc-tip" id="ihsg-tip"></div>
       </div>
-      <svg id="hist" class="hist" viewBox="0 0 1000 220" preserveAspectRatio="none" role="img" aria-labelledby="hist-alt"></svg>
-      <p id="hist-alt" class="visually-hidden"></p>
-      <div id="hist-axis" class="hist-axis" aria-hidden="true"></div>
-      <Fragment slot="how">
-        <p>Distance is the latest close against the stock's own 200-week average: −20% means 20% below its line.
-          Everything beyond +150% is folded into the last bar. Sitting near a 200-week average has no fixed meaning by
-          itself — it can be a level that holds, or one that gets cut straight through.</p>
-      </Fragment>
-    </Figure>
-  </div>
-
-  <div class="toolbar">
-    <div class="wrap">
-      <span class="toolbar-label" id="band-label">Show</span>
-      <div class="segmented" id="band" role="group" aria-labelledby="band-label">
-        <button type="button" data-band="all" aria-pressed="true">All</button>
-        <button type="button" data-band="near" aria-pressed="false">Near ±5%</button>
-        <button type="button" data-band="below" aria-pressed="false">Below</button>
-        <button type="button" data-band="above" aria-pressed="false">Above</button>
+      <p class="pane-title">Stocks above their own line</p>
+      <div class="chart short">
+        <div class="chart-host" id="share-chart" role="img" aria-label="The share of stocks above their own 200-week line, week by week"></div>
+        <div class="bc-tip" id="share-tip"></div>
       </div>
-      <span class="spacer"></span>
-      <input type="search" id="search-input" class="search" placeholder="Ticker…" aria-label="Filter by ticker">
-    </div>
-  </div>
+      <details class="how">
+        <summary>How to read this</summary>
+        <p>The IHSG's line is its own 200-week average, on the index's weekly closes: 0% is the line, −20% is a fifth
+          below it. The share below counts every stock with a line, one vote each, so a small company counts as much as
+          a bank; the hero's <b>index above its line</b> weighs them as the IHSG does.</p>
+        <p>The early years lean optimistic. The universe is today's listing plus the companies delisted in 2025, so most
+          companies that left the market before then, often after falling hard, are missing from 2014–2024. The IHSG's
+          own line has no such gap.</p>
+      </details>
+      <details class="table-view">
+        <summary>Week by week as a table</summary>
+        <div class="table-tools">
+          <p class="figure-dek flush">Newest first. Click a heading to sort by it.</p>
+          <span class="table-count" id="weeks-count"></span>
+        </div>
+        <div class="table-wrap"><table id="weeks-table" class="data-table no-toolbar"></table></div>
+        <div class="table-more"><button type="button" class="btn" id="weeks-more" hidden>Show all</button></div>
+      </details>
+    </section>
 
-  <div class="wrap">
     <section class="figure" aria-labelledby="stocks-title">
       <div class="figure-head">
+        <span class="figure-no">Fig. II</span>
+        <h2 id="stocks-title">Every stock against its own line</h2>
+      </div>
+      <p class="figure-dek">One dot per IHSG member, at its distance from its own 200-week line today; the bigger the
+        dot, the more of the index it is. Its trail runs from where it stood four weeks ago: green if it rose, red if
+        it fell. Tap a dot to read it.</p>
+      <div class="bx-controls">
+        <div class="segmented" id="band" role="group" aria-label="Show only">
+          <button type="button" data-band="all" aria-pressed="true">All</button>
+          <button type="button" data-band="up" aria-pressed="false">Climbed above</button>
+          <button type="button" data-band="down" aria-pressed="false">Fell below</button>
+          <button type="button" data-band="near" aria-pressed="false">Near ±5%</button>
+        </div>
+        <input type="search" id="search-input" class="search" placeholder="Ticker or company…" aria-label="Find a stock by ticker or name">
+        <div class="segmented" id="universe" role="group" aria-label="Stocks shown">
+          <button type="button" data-universe="index" aria-pressed="true">IHSG members</button>
+          <button type="button" data-universe="all" aria-pressed="false">Whole listing</button>
+        </div>
+        <p class="bx-caption" id="band-caption">Every stock with a line. Climbed above and fell below mean in the last four weeks.</p>
+      </div>
+      <div class="bx-chart">
+        <p class="bx-readout" id="bx-readout" aria-live="polite">Reading the record…</p>
+        <svg id="bx-svg" class="bx-svg" tabindex="0" role="img" aria-labelledby="bx-alt"></svg>
+        <p id="bx-alt" class="visually-hidden">Every IHSG member, or every listed stock, placed by its distance from its
+          own 200-week line, with a trail from where it stood four weeks ago. Use the arrow keys to move between
+          stocks, or the table below for every figure.</p>
+      </div>
+      <aside class="company-card" id="stock-card" aria-live="polite" aria-label="The stock picked"></aside>
+      <details class="how">
+        <summary>How to read this</summary>
+        <p>Each step along the scale is a doubling of the price against its line: at −50% a stock trades at half its
+          200-week average, at +100% at twice it. Up and down means nothing: dots only move aside so they don't cover
+          each other. Past a quarter or four times the line, a stock is counted at that end instead of drawn.</p>
+        <p>A crossing is read on weekly closes, the week in progress included: a stock that closed this week on the
+          other side of its line from where it was within the last four weeks. One day's dip through the line and back
+          is not a crossing; a week in progress can still turn back by Friday.</p>
+      </details>
+      <details class="table-view">
+        <summary>Every stock as a table</summary>
+        <div class="table-tools">
+          <p class="figure-dek flush">The index's heaviest members first. Click a heading to sort by it.</p>
+          <span class="table-count" id="row-count"></span>
+        </div>
+        <div class="table-wrap"><table id="data-table" class="data-table no-toolbar"></table></div>
+        <div class="table-more"><button type="button" class="btn" id="row-more" hidden>Show all</button></div>
+      </details>
+    </section>
+
+    <section class="figure" aria-labelledby="cross-title">
+      <div class="figure-head">
         <span class="figure-no">Tab. A</span>
-        <h2 id="stocks-title">Closest to their line</h2>
+        <h2 id="cross-title">Who crossed in the last four weeks</h2>
       </div>
-      <div class="table-tools">
-        <p class="figure-dek flush">Every stock with a 200-week average, nearest its line first, whichever side.
-          The filters above narrow this table.</p>
-        <span class="table-count" id="row-count"></span>
+      <p class="figure-dek">Stocks whose weekly close moved to the other side of their own line within the last four
+        weeks, heaviest in the IHSG first. Tap a row to read it in Fig. II.</p>
+      <div class="cross-grid">
+        <div>
+          <h3 class="cross-head up">Climbed above <span id="up-count"></span></h3>
+          <div class="table-wrap"><table id="up-table" class="data-table no-toolbar"></table></div>
+          <div class="table-more"><button type="button" class="btn" id="up-more" hidden>Show all</button></div>
+        </div>
+        <div>
+          <h3 class="cross-head down">Fell below <span id="down-count"></span></h3>
+          <div class="table-wrap"><table id="down-table" class="data-table no-toolbar"></table></div>
+          <div class="table-more"><button type="button" class="btn" id="down-more" hidden>Show all</button></div>
+        </div>
       </div>
-      <div class="table-wrap"><table id="data-table" class="data-table"></table></div>
-      <div class="table-more"><button type="button" class="btn" id="row-more" hidden>Show all</button></div>
     </section>
 
     <section class="figure" aria-labelledby="method-title">
@@ -109,11 +162,16 @@ import Figure from '../components/Figure.astro';
         <div><dt>The line</dt><dd>A simple average of the last <b>200 weekly closes</b>, on the dividend- and
           split-adjusted price, so an ex-dividend day never reads as a fake drop toward the line. A week's close is
           the latest price in it, including a week still in progress.</dd></div>
-        <div><dt>Near</dt><dd>Within <b>5%</b> either side of the line. Close from above and from below both count —
-          the reading is about proximity, not which side.</dd></div>
+        <div><dt>The IHSG</dt><dd>The same line on the index's own weekly closes. The index has no dividends to
+          adjust for: a heavyweight going ex-dividend really does lower it.</dd></div>
+        <div><dt>Crossing</dt><dd>A weekly close on the other side of the line from where the stock was at some
+          point in the <b>last four weeks</b>. Near means within <b>5%</b> of the line, either side.</dd></div>
+        <div><dt>Weight</dt><dd>The IHSG's own: free float, no company above 9%, the stocks IDX has removed for
+          concentrated holdings left out. The same weights as Who moved it on the Market Map.</dd></div>
         <div><dt>Coverage</dt><dd>A stock needs about <b>3.8 years</b> of history to have a line at all, so recent
-          listings are left out rather than estimated.</dd></div>
-        <div><dt>Not a signal</dt><dd>This page counts proximity; it does not predict which way a stock breaks.</dd></div>
+          listings are left out rather than estimated, and a stock that hasn't traded in a month is left out too.</dd></div>
+        <div><dt>Not a signal</dt><dd>A line can hold or break straight through. This page shows where prices sit
+          against it; it does not say which way they go next.</dd></div>
       </dl>
     </section>
   </div>

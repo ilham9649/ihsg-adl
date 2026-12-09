@@ -9,7 +9,7 @@ import { fetchHeadlines, filterToday } from './scrapers/news.js';
 import { wibDateString, addDays, monthBefore, monthsSpanned } from './lib/dates.js';
 import { forEachBatch } from './lib/batch.js';
 import { scoreSentiment } from './scrapers/sentiment.js';
-import { ma200wSnapshot, summarizeMa200w } from './scrapers/ma200w.js';
+import { ma200wSnapshot, summarizeMa200w, indexWeekly, thinWeekly } from './scrapers/ma200w.js';
 import { computeMovers, moversHistoryStart, BASELINE_FLOATS, aggregateMovers, aggregateSession, parseRange, MOVERS_SESSIONS } from './scrapers/movers.js';
 import { foreignSpan } from './scrapers/bandarmology.js';
 import { createLedger, ledgerSpan, rankLedger, ledgerMoves } from './scrapers/ledger.js';
@@ -157,7 +157,7 @@ async function refreshData() {
           foldTicker(dayMap, quotes); // adjusted closes, stale gaps skipped (yahoo.js)
           successCount++;
 
-          const snap = ma200wSnapshot(quotes, latestIndexDate);
+          const snap = ma200wSnapshot(quotes, latestIndexDate, { trail: true });
           if (snap) ma200wRows.push({ ticker: batch[j].replace(/\.JK$/, ''), ...snap });
         } else {
           failCount++;
@@ -204,20 +204,11 @@ async function refreshData() {
       await deleteDates(staleDates);
     }
 
-    // Today's per-ticker table overwrites the single snapshot (like
-    // Valuation); the market-wide reading joins the daily time series (like
-    // Sentiment) so the trend gains one point per refresh, indefinitely.
-    if (ma200wRows.length > 0) {
-      ma200wRows.sort((a, b) => Math.abs(a.pctFromMa) - Math.abs(b.pctFromMa));
-      await putMa200wSnapshot(ma200wRows);
-      const latestDate = series[series.length - 1]?.date;
-      if (latestDate) await putMa200wDaily({ date: latestDate, ...summarizeMa200w(ma200wRows) });
-    }
-
     // Logged, not thrown: the movers lean on inputs breadth doesn't (share
     // counts, the free-float snapshots), and the breadth series above is
     // already written — a failure here must not report the whole refresh as failed.
     let moverDays = 0;
+    let indexWeights = null;   // { ticker: % of the IHSG } going into the latest session, for the 200-week page
     try {
       const floatSnapshots = [BASELINE_FLOATS, ...await getFloatSnapshots()];
       // Sectors come from the valuation job; before its first run there are
@@ -232,9 +223,35 @@ async function refreshData() {
         await putMovers(movers.map(({ m, ...day }) => day), floatAsOf);
         await putMoversMonths(movers.map(({ up, down, rest, ...day }) => day));
         moverDays = movers.length;
+        const latest = movers[movers.length - 1];
+        indexWeights = Object.fromEntries(Object.entries(latest.m || {}).map(([t, v]) => [t, v[2] / 100]));
       }
     } catch (err) {
       console.error('Index movers failed:', err);
+    }
+
+    // The 200-week page, after the movers so it has the index weights. Today's
+    // per-ticker table overwrites the single snapshot (like Valuation), with
+    // each stock's name and sector from the valuation job and its weight in
+    // the IHSG; the market-wide reading joins the daily series (like
+    // Sentiment), one point per refresh. Logged, not thrown, like the movers.
+    try {
+      if (ma200wRows.length > 0) {
+        const [valuation, sectors] = await Promise.all([getValuation().catch(() => null), getSectors().catch(() => ({}))]);
+        const names = {};
+        for (const r of [...(valuation?.multiples?.rows || []), ...(valuation?.rows || [])]) if (r.name) names[r.ticker] = r.name;
+        for (const r of ma200wRows) {
+          if (names[r.ticker]) r.name = names[r.ticker];
+          if (sectors[r.ticker]) r.sector = sectors[r.ticker];
+          if (indexWeights?.[r.ticker] > 0) r.w = Math.round(indexWeights[r.ticker] * 1000) / 1000;
+        }
+        ma200wRows.sort((a, b) => Math.abs(a.pctFromMa) - Math.abs(b.pctFromMa));
+        await putMa200wSnapshot(ma200wRows, indexWeekly(indexBars));
+        const latestDate = series[series.length - 1]?.date;
+        if (latestDate) await putMa200wDaily({ date: latestDate, ...summarizeMa200w(ma200wRows, 5, indexWeights) });
+      }
+    } catch (err) {
+      console.error('200-week readings failed:', err);
     }
 
     // Same rule: the ledger rides along, and a failure here is logged only.
@@ -464,9 +481,12 @@ const ROUTES = [
   ['POST', '/api/sentiment/refresh', refreshRoute(refreshSentiment)],
 
   // No refresh route: this rides along with /api/ad/refresh (or the daily breadth cron).
+  // The market-wide trend thinned to one reading a week before the last
+  // year (back to 2014 once backfilled), the IHSG against its own line week
+  // by week, and today's table.
   ['GET', '/api/ma200w', async () => {
     const [trend, snapshot] = await Promise.all([getAllMa200wDaily(), getMa200wSnapshot()]);
-    return ok({ trend, updatedAt: snapshot.updatedAt, count: snapshot.rows.length, data: snapshot.rows });
+    return ok({ trend: thinWeekly(trend, 260), ihsg: snapshot.ihsg, updatedAt: snapshot.updatedAt, count: snapshot.rows.length, data: snapshot.rows });
   }],
 
   // ~6 minutes, so through API Gateway this returns 504 at 29s while the

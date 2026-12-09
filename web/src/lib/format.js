@@ -79,3 +79,9 @@ export function spanText(from, to) {
   const start = dateText(from, sameYear ? { year: undefined } : {});
   return `${start} – ${dateText(to)}`;
 }
+
+// "Perusahaan Perseroan (Persero) PT Telekomunikasi Indonesia Tbk" →
+// "Telekomunikasi Indonesia": the legal form is on every name and pushes the
+// figures off screen.
+export const shortName = n => (n || NONE).replace(/^Perusahaan Perseroan \(Persero\)\s+/i, '')
+  .replace(/^PT\.?\s+/i, '').replace(/,?\s+Tbk\.?$/i, '');

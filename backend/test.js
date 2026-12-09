@@ -11,7 +11,7 @@ import { FALLBACK_TICKERS, IDX_TICKERS, DELISTED_TICKERS, getAllTickers } from '
 import { dcfPerShare, residualIncomePerShare, isFinancial, median, trailingTwelveMonths, mostRecent, DISCOUNT_RATE, TERMINAL_GROWTH, perShareBasics, sectorMultiples, attachSectorValues, MIN_PEERS, revenueSeries, indexValuation, mergeIndexHistory, parseFundamentals } from './scrapers/valuation.js';
 import { parseRssItems, mergeHeadlines, filterToday } from './scrapers/news.js';
 import { parseScoreResponse, buildPrompt, MAX_EVENTS } from './scrapers/sentiment.js';
-import { weeklyCloses, ma200wSnapshot, summarizeMa200w } from './scrapers/ma200w.js';
+import { weeklyCloses, ma200wSnapshot, summarizeMa200w, weeklyDistances, indexWeekly, thinWeekly, TRAIL_WEEKS } from './scrapers/ma200w.js';
 import { valueOn, capWeights, computeMovers, moversHistoryStart, aggregateMovers, aggregateSession, parseRange } from './scrapers/movers.js';
 import { monthsSpanned } from './lib/dates.js';
 import { parseStat, buildFloatSnapshot, MIN_COVERAGE } from './scrapers/freefloat.js';
@@ -894,6 +894,48 @@ describe('summarizeMa200w — market-wide reading from per-ticker snapshots', ()
     strictEqual(s.universeCount, 0);
     strictEqual(s.pctNear, 0);
     strictEqual(s.pctBelow, 0);
+  });
+});
+
+describe('the 200-week trail, the weighted share and the IHSG series', () => {
+  test('weeklyDistances: one reading per week from the 200th, the last equal to the snapshot', () => {
+    const bars = weeklyBars(230, i => (i < 200 ? 100 : 100 + (i - 199) * 2));
+    const d = weeklyDistances(bars);
+    strictEqual(d.length, 31);                       // weeks 200..230
+    strictEqual(d[0].pct, 0);                        // 200 flat weeks: on the line
+    strictEqual(d[30].date, bars[229].date);         // a week is dated by its last bar
+    const snap = ma200wSnapshot(bars, null, { trail: true });
+    strictEqual(snap.weeks.length, TRAIL_WEEKS);
+    strictEqual(snap.weeks[TRAIL_WEEKS - 1], snap.pctFromMa);
+    ok(snap.weeks[0] < snap.weeks[TRAIL_WEEKS - 1]);  // rising away from the line
+    strictEqual(ma200wSnapshot(bars).weeks, undefined);  // only when asked for
+  });
+
+  test('a stock with barely 200 weeks has a shorter trail, not padding', () => {
+    const snap = ma200wSnapshot(weeklyBars(205, () => 100), null, { trail: true });
+    strictEqual(snap.weeks.length, 6);
+  });
+
+  test('summarizeMa200w: the share of index weight above the line, members with a line only', () => {
+    const rows = [{ ticker: 'BIG', pctFromMa: -10 }, { ticker: 'MID', pctFromMa: 5 }, { ticker: 'SMALL', pctFromMa: 3 }, { ticker: 'OUT', pctFromMa: 50 }];
+    const s = summarizeMa200w(rows, 5, { BIG: 6, MID: 3, SMALL: 1, GONE: 9 });
+    strictEqual(s.pctAboveW, 40);                    // (3 + 1) / (6 + 3 + 1)
+    strictEqual(s.pctBelow, 25);                     // the count is unchanged: 1 of 4
+    strictEqual(summarizeMa200w(rows).pctAboveW, null);
+  });
+
+  test('indexWeekly: [date, close, line, pct] per week, the index close as its own adjusted close', () => {
+    const bars = weeklyBars(201, i => (i === 200 ? 110 : 100)).map(b => ({ date: b.date, close: b.adjClose }));
+    const w = indexWeekly(bars);
+    strictEqual(w.length, 2);
+    deepStrictEqual(w[0], [bars[199].date, 100, 100, 0]);
+    strictEqual(w[1][3], 9.9);                       // 110 against (199×100 + 110) / 200 = 100.05
+  });
+
+  test("thinWeekly: each week's last session, the recent days kept whole", () => {
+    const rows = ['2026-11-02', '2026-11-03', '2026-11-06', '2026-11-09', '2026-11-10', '2026-11-11'].map(date => ({ date }));
+    deepStrictEqual(thinWeekly(rows).map(r => r.date), ['2026-11-06', '2026-11-11']);
+    deepStrictEqual(thinWeekly(rows, 2).map(r => r.date), ['2026-11-06', '2026-11-10', '2026-11-11']);
   });
 });
 
@@ -1796,10 +1838,15 @@ describe('db — round trips through the DocumentClient', () => {
       await db.putSentiment({ date: d, score: 10, label: 'neutral', summary: '', headlineCount: 9, method: 'beyond-tape', events: [{ event: d }] });
     }
     await db.putMa200wDaily({ date: '2026-12-08', universeCount: 800, pctNear: 12, pctBelow: 60 });
+    await db.putMa200wDaily({ date: '2026-12-09', universeCount: 801, pctNear: 11, pctBelow: 61, pctAboveW: 31.5 });
     const sentiment = await db.getAllSentiment();
     deepStrictEqual(sentiment.map(s => s.date), ['2026-12-05', '2026-12-07', '2026-12-08']);
     deepStrictEqual(sentiment[2].events, [{ event: '2026-12-08' }]);
-    deepStrictEqual(await db.getAllMa200wDaily(), [{ date: '2026-12-08', universeCount: 800, pctNear: 12, pctBelow: 60 }]);
+    // A backfilled day has no weighted share; a refreshed one does.
+    deepStrictEqual(await db.getAllMa200wDaily(), [
+      { date: '2026-12-08', universeCount: 800, pctNear: 12, pctBelow: 60, pctAboveW: null },
+      { date: '2026-12-09', universeCount: 801, pctNear: 11, pctBelow: 61, pctAboveW: 31.5 },
+    ]);
   });
 
   test('whole-collection items read back as written, and as empty before the first write', async () => {
