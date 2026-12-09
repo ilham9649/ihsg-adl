@@ -1821,6 +1821,48 @@ describe('db — round trips through the DocumentClient', () => {
     await db.releaseRefreshLock();
     strictEqual(await db.acquireRefreshLock(), true);
   });
+
+  // The API handler, on the same in-memory table (index.js reads it through lib/db.js).
+  const call = async (method, path, headers = {}) => {
+    const { handler } = await import('./index.js');
+    const res = await handler({ requestContext: { http: { method } }, rawPath: path, headers });
+    return { status: res.statusCode, body: JSON.parse(res.body), cache: res.headers['Cache-Control'] };
+  };
+
+  test('routes: a path with or without its trailing slash, cached; unknown paths 404', async () => {
+    fake.items.clear();
+    await db.batchPutData([...Array(3).keys()].map(day));
+    for (const path of ['/api/ad', '/api/ad/']) {
+      const res = await call('GET', path);
+      strictEqual(res.status, 200);
+      strictEqual(res.body.count, 3);
+      ok(res.cache.includes('s-maxage'));
+    }
+    strictEqual((await call('GET', '/api/nope')).status, 404);
+    strictEqual((await call('GET', '/api/bandarmology/TOOLONG')).status, 404);
+    strictEqual((await call('OPTIONS', '/api/ad')).status, 200);
+  });
+
+  test('dates in the path are checked, and a range is capped at 14 months', async () => {
+    strictEqual((await call('GET', '/api/movers/2026-02-30/2026-03-01')).status, 400);
+    strictEqual((await call('GET', '/api/session/yesterday')).status, 400);
+    strictEqual((await call('GET', '/api/foreign/2024-01-01/2026-01-01')).status, 400);
+    const empty = await call('GET', '/api/movers/2026-03-01/2026-03-31');
+    strictEqual(empty.status, 200); // nothing on record is an answer, held briefly
+    strictEqual(empty.body.success, false);
+    ok(!empty.cache.includes('s-maxage'));
+  });
+
+  test('every refresh route needs the key — sentiment too — compared in full', async () => {
+    process.env.REFRESH_API_KEY = 'right-key';
+    for (const path of ['/api/ad/refresh', '/api/valuation/refresh', '/api/sentiment/refresh', '/api/freefloat/refresh']) {
+      strictEqual((await call('POST', path)).status, 401, path);
+      strictEqual((await call('POST', path, { 'X-Api-Key': 'right-ke' })).status, 401, path);
+      strictEqual((await call('POST', path, { 'x-api-key': 'right-key-and-more' })).status, 401, path);
+    }
+    delete process.env.REFRESH_API_KEY;
+    strictEqual((await call('POST', '/api/ad/refresh', { 'x-api-key': '' })).status, 401); // no key set: closed
+  });
 });
 
 describe('parseRssItems — a real XML parser', () => {

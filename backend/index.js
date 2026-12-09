@@ -14,6 +14,7 @@ import { computeMovers, moversHistoryStart, BASELINE_FLOATS, aggregateMovers, ag
 import { foreignSpan } from './scrapers/bandarmology.js';
 import { createLedger, ledgerSpan, rankLedger, ledgerMoves } from './scrapers/ledger.js';
 import { buildFloatSnapshot } from './scrapers/freefloat.js';
+import { timingSafeEqual } from 'node:crypto';
 import { invalidateApiCache, CACHE_DAY, CACHE_SHORT } from './lib/cdn.js';
 import { getAllData, batchPutData, deleteDates, putValuation, getValuation, getIndexValuation, putIndexValuation, getIndexCloses, putIndexCloses, putSentiment, getAllSentiment, putMa200wDaily, getAllMa200wDaily, putMa200wSnapshot, getMa200wSnapshot, putMovers, getMovers, putMoversMonths, getMoversDays, putFloatSnapshot, getFloatSnapshots, getSectors, putSectors, putLedger, getLedger, getTopDay, getBandarmology, getBandarmologyStock, getForeignDays, acquireRefreshLock, releaseRefreshLock, acquireValuationLock, releaseValuationLock, acquireSentimentCooldown, releaseSentimentCooldown } from './lib/db.js';
 
@@ -68,7 +69,10 @@ function getHeader(event, name) {
 function isRefreshAuthorized(event) {
   const key = process.env.REFRESH_API_KEY;
   if (!key) return false; // not configured → deny (fail closed)
-  return getHeader(event, 'x-api-key') === key;
+  const given = Buffer.from(String(getHeader(event, 'x-api-key') ?? ''));
+  const want = Buffer.from(key);
+  // Constant-time, so response timing can't leak the key a byte at a time.
+  return given.length === want.length && timingSafeEqual(given, want);
 }
 
 // Always re-scrape the full history and recompute the entire series fresh. This
@@ -354,8 +358,9 @@ async function refreshFreeFloat() {
 }
 
 // Market-wide only (not per-ticker), and its own trigger like valuation. Unlike
-// the free Yahoo-only jobs, each run is a billed LLM call behind a public POST
-// route with no auth — acquireSentimentCooldown guards against that being spammed.
+// the free Yahoo-only jobs, each run is a billed LLM call, so the POST route
+// needs the refresh key like the others; acquireSentimentCooldown is a second
+// guard against back-to-back runs.
 const MIN_TODAY_HEADLINES = 3;
 
 async function refreshSentiment() {
@@ -398,210 +403,186 @@ async function refreshSentiment() {
   };
 }
 
+// ── The API ──
+// One entry per route: [method, path, handler(params, event)]. A path matches
+// with or without a trailing slash; each `:name` segment is handed to the
+// handler, in order. Dates always go in the path, never a query string:
+// CloudFront's /api/* behaviour forwards no query strings (query_string =
+// false), so ?from= would arrive empty and every range would share one cached
+// answer. Refresh routes need the refresh key (EventBridge invokes the Lambda
+// directly, under IAM, and never comes through here).
+
+const ok = (body, cacheable = true) => response(200, { success: true, ...body }, { cacheable });
+// "Nothing on record" is an answer, not an error: 200 + success:false keeps
+// the page's console clean, and the CDN holds it briefly (lib/cdn.js).
+const nothing = message => response(200, { success: false, message }, { cacheable: true });
+
+/** A from/to (or one date) from the path, with the months it spans; or a 400 answer. */
+function rangeOf(from, to = from) {
+  const dates = parseRange(from, to);
+  if (!dates) return { error: response(400, { error: 'Dates must be YYYY-MM-DD' }) };
+  const months = monthsSpanned(dates.from, dates.to);
+  // Only about a year is stored; a longer span can only cost reads.
+  if (months.length > MAX_RANGE_MONTHS) return { error: response(400, { error: `Ranges are limited to ${MAX_RANGE_MONTHS} months` }) };
+  return { ...dates, months };
+}
+
+const refreshRoute = job => async (_, event) => {
+  if (!isRefreshAuthorized(event)) return response(401, { error: 'Unauthorized' });
+  return response(200, await job());
+};
+
+// One session or a range of foreign flow, written by the openclaw job.
+async function foreignRoute([from, to]) {
+  const r = rangeOf(from, to);
+  if (r.error) return r.error;
+  // The month before too: a stock's price move starts at its last close before the range.
+  const result = foreignSpan(await getForeignDays([monthBefore(r.from.slice(0, 7)), ...r.months]), r.from, r.to);
+  return result ? ok(result) : nothing('No foreign flow on record in that range');
+}
+
+const ROUTES = [
+  ['GET', '/api/ad', async () => {
+    const data = await getAllData();
+    return ok({ count: data.length, data });
+  }],
+  ['POST', '/api/ad/refresh', refreshRoute(refreshData)],
+
+  ['GET', '/api/valuation', async () => {
+    const [{ updatedAt, attempted, rows, multiples }, { latest, history }] = await Promise.all([getValuation(), getIndexValuation()]);
+    return ok({
+      count: rows.length, attempted, updatedAt, data: rows, multiples,
+      index: latest, indexHistory: history,  // the IHSG as one company; null until the job's first run with it
+    });
+  }],
+  ['POST', '/api/valuation/refresh', refreshRoute(refreshValuations)],
+
+  ['GET', '/api/sentiment', async () => {
+    const data = await getAllSentiment();
+    return ok({ count: data.length, data });
+  }],
+  ['POST', '/api/sentiment/refresh', refreshRoute(refreshSentiment)],
+
+  // No refresh route: this rides along with /api/ad/refresh (or the daily breadth cron).
+  ['GET', '/api/ma200w', async () => {
+    const [trend, snapshot] = await Promise.all([getAllMa200wDaily(), getMa200wSnapshot()]);
+    return ok({ trend, updatedAt: snapshot.updatedAt, count: snapshot.rows.length, data: snapshot.rows });
+  }],
+
+  // ~6 minutes, so through API Gateway this returns 504 at 29s while the
+  // Lambda finishes and stores the snapshot — the same as valuation.
+  ['POST', '/api/freefloat/refresh', refreshRoute(refreshFreeFloat)],
+
+  // Each session's top five; rides along with /api/ad/refresh like the 200-week page.
+  ['GET', '/api/movers', async () => {
+    const { updatedAt, floatAsOf, rows } = await getMovers();
+    return ok({ updatedAt, floatAsOf, count: rows.length, data: rows });
+  }],
+  // A date range — or one date, from = to — summed over its sessions.
+  ['GET', '/api/movers/:from/:to', async ([from, to]) => {
+    const r = rangeOf(from, to);
+    if (r.error) return r.error;
+    const result = aggregateMovers(await getMoversDays(r.months), r.from, r.to);
+    return result ? ok(result) : nothing('No sessions on record in that range');
+  }],
+
+  // One session for the front page's heatmap and top lists: every stock's
+  // points, move, index weight and sector, plus the session's gainers,
+  // losers, value and volume.
+  ['GET', '/api/session/:date', async ([raw]) => {
+    const r = rangeOf(raw);
+    if (r.error) return r.error;
+    const date = r.from;
+    // The ledger's span for exactly this session: nothing if it wasn't one.
+    const daySpan = list => { const sp = ledgerSpan(list, date, date); return sp?.to === date ? sp : null; };
+    const [days, led, sectors] = await Promise.all([getMoversDays(r.months), getLedger(daySpan), getSectors()]);
+    if (led?.stale) return response(200, { success: false, message: 'The session is being refreshed — try again in a minute.' });
+    // Before the first refresh writes the ledger, the old per-month top lists.
+    const top = led?.span ? rankLedger(led.base, led.end, { baseDate: led.span.base }) : led ? null : await getTopDay(date);
+    const day = days.find(d => d.date === date);
+    if (!day && !top) return nothing('No session on record for that date');
+    const stocks = day
+      ? Object.entries(day.m || {}).map(([t, [pts, pct, bp]]) => [t, pts, pct, bp ?? null, sectors[t] || null])
+      : [];
+    return ok({
+      date,
+      close: day?.close ?? null, change: day?.change ?? null, pct: day?.pct ?? null, estimate: day?.estimate ?? null,
+      stocks,  // [ticker, pts, pct, weightBp, sector]
+      top,     // { gain, lose, value, volume }: [ticker, close, pct, value, volume]
+    });
+  }],
+  // A date range on the Market Map: every index stock's points (added up),
+  // move and weight going into the range, for the session map and the
+  // attribution, plus the top lists across the whole listing from the
+  // session ledger. A stock's move is its real close-to-close from the
+  // ledger where there is one: compounding the movers' sessions only covers
+  // the sessions a stock was IN the index (one that left for the HSC list
+  // mid-range would show a part of its move).
+  ['GET', '/api/session/:from/:to', async ([from, to]) => {
+    const r = rangeOf(from, to);
+    if (r.error) return r.error;
+    const [days, led, sectors] = await Promise.all([
+      getMoversDays(r.months),
+      getLedger(list => ledgerSpan(list, r.from, r.to)),
+      getSectors(),
+    ]);
+    if (led?.stale) return response(200, { success: false, message: 'The range is being refreshed — try again in a minute.' });
+    const agg = aggregateSession(days, r.from, r.to);
+    const span = led?.span;
+    if (!agg && !span) return nothing('No sessions on record in that range');
+    const moves = span ? ledgerMoves(led.base, led.end, { baseDate: span.base }) : {};
+    const stocks = (agg?.stocks || []).map(([t, pts, pct, bp]) => [t, pts, moves[t] ?? pct, bp, sectors[t] || null]);
+    return ok({
+      from: agg?.from ?? span.from, to: agg?.to ?? span.to, sessions: agg?.sessions ?? span.sessions,
+      change: agg?.change ?? null, pct: agg?.pct ?? null, estimate: agg?.estimate ?? null,
+      stocks,  // [ticker, pts, pct, weightBp, sector]
+      top: span ? rankLedger(led.base, led.end, { baseDate: span.base }) : null, // rows [ticker, close, pct, value, volume]
+    });
+  }],
+
+  // Bandarmology: written by the openclaw server job (jobs/bandarmology/), so
+  // there are no refresh routes — the Lambda cannot reach Stockbit.
+  ['GET', '/api/bandarmology', async () => {
+    const { updatedAt, asOf, attempted, rows } = await getBandarmology();
+    return response(200, { success: rows.length > 0, updatedAt, asOf, attempted, count: rows.length, data: rows }, { cacheable: true });
+  }],
+  ['GET', '/api/bandarmology/:code', async ([raw]) => {
+    if (!/^[A-Za-z]{4}$/.test(raw)) return null; // not a stock code: not a route
+    const code = raw.toUpperCase();
+    const stock = await getBandarmologyStock(code);
+    if (!stock) return nothing(`No bandarmology series for ${code}`);
+    return ok({ code, updatedAt: stock.updatedAt, count: stock.series.length, data: stock.series });
+  }],
+  ['GET', '/api/foreign/:date', foreignRoute],
+  ['GET', '/api/foreign/:from/:to', foreignRoute],
+].map(([method, path, handle]) => ({
+  method,
+  handle,
+  pattern: new RegExp(`^${path.replace(/:[a-z]+/g, '([^/]+)')}/?$`),
+}));
+
+// Scheduled runs: EventBridge sends { source: 'aws.events', job }; no job is the breadth refresh.
+const JOBS = { valuation: refreshValuations, sentiment: refreshSentiment, freefloat: refreshFreeFloat };
+
 export const handler = async (event) => {
   try {
     if (event.source === 'aws.events') {
-      if (event.job === 'valuation') {
-        console.log('Scheduled valuation triggered');
-        const result = await refreshValuations();
-        return { statusCode: 200, body: JSON.stringify(result) };
-      }
-      if (event.job === 'sentiment') {
-        console.log('Scheduled sentiment triggered');
-        const result = await refreshSentiment();
-        return { statusCode: 200, body: JSON.stringify(result) };
-      }
-      if (event.job === 'freefloat') {
-        console.log('Scheduled free-float refresh triggered');
-        const result = await refreshFreeFloat();
-        return { statusCode: 200, body: JSON.stringify(result) };
-      }
-      console.log('Scheduled refresh triggered');
-      const result = await refreshData();
-      return { statusCode: 200, body: JSON.stringify(result) };
+      const job = JOBS[event.job] || refreshData;
+      console.log(`Scheduled ${event.job || 'breadth'} refresh triggered`);
+      return { statusCode: 200, body: JSON.stringify(await job()) };
     }
 
     const method = getMethod(event);
     const path = getPath(event);
+    if (method === 'OPTIONS') return response(200, {});
 
-    if (method === 'OPTIONS') {
-      return response(200, {});
+    for (const route of ROUTES) {
+      if (route.method !== method) continue;
+      const match = path.match(route.pattern);
+      if (!match) continue;
+      const answer = await route.handle(match.slice(1), event);
+      if (answer) return answer;
     }
-
-    if (method === 'GET' && (path === '/api/ad' || path === '/api/ad/')) {
-      const data = await getAllData();
-      return response(200, { success: true, count: data.length, data }, { cacheable: true });
-    }
-
-    if (method === 'POST' && (path === '/api/ad/refresh' || path === '/api/ad/refresh/')) {
-      if (!isRefreshAuthorized(event)) return response(401, { error: 'Unauthorized' });
-      const result = await refreshData();
-      return response(200, result);
-    }
-
-    if (method === 'GET' && (path === '/api/valuation' || path === '/api/valuation/')) {
-      const [{ updatedAt, attempted, rows, multiples }, { latest, history }] = await Promise.all([getValuation(), getIndexValuation()]);
-      return response(200, {
-        success: true, count: rows.length, attempted, updatedAt, data: rows, multiples,
-        index: latest, indexHistory: history,  // the IHSG as one company; null until the job's first run with it
-      }, { cacheable: true });
-    }
-
-    if (method === 'POST' && (path === '/api/valuation/refresh' || path === '/api/valuation/refresh/')) {
-      if (!isRefreshAuthorized(event)) return response(401, { error: 'Unauthorized' });
-      const result = await refreshValuations();
-      return response(200, result);
-    }
-
-    if (method === 'GET' && (path === '/api/sentiment' || path === '/api/sentiment/')) {
-      const data = await getAllSentiment();
-      return response(200, { success: true, count: data.length, data }, { cacheable: true });
-    }
-
-    if (method === 'POST' && (path === '/api/sentiment/refresh' || path === '/api/sentiment/refresh/')) {
-      const result = await refreshSentiment();
-      return response(200, result);
-    }
-
-    // No separate refresh route: this rides along with /api/ad/refresh (or the
-    // daily breadth cron), so there is nothing new to trigger here.
-    if (method === 'GET' && (path === '/api/ma200w' || path === '/api/ma200w/')) {
-      const [trend, snapshot] = await Promise.all([getAllMa200wDaily(), getMa200wSnapshot()]);
-      return response(200, {
-        success: true,
-        trend,
-        updatedAt: snapshot.updatedAt,
-        count: snapshot.rows.length,
-        data: snapshot.rows,
-      }, { cacheable: true });
-    }
-
-    // ~6 minutes, so through API Gateway this returns 504 at 29s while the
-    // Lambda finishes and stores the snapshot — the same as valuation.
-    if (method === 'POST' && (path === '/api/freefloat/refresh' || path === '/api/freefloat/refresh/')) {
-      if (!isRefreshAuthorized(event)) return response(401, { error: 'Unauthorized' });
-      const result = await refreshFreeFloat();
-      return response(200, result);
-    }
-
-    // A date range — or one date, from = to — summed over its sessions. The
-    // dates are path segments, not a query string: CloudFront forwards no
-    // query strings to the API (query_string = false), so ?from= never arrives.
-    const range = method === 'GET' && path.match(/^\/api\/movers\/([^/]+)\/([^/]+)\/?$/);
-    if (range) {
-      const dates = parseRange(range[1], range[2]);
-      if (!dates) return response(400, { error: 'Dates must be YYYY-MM-DD' });
-      const months = monthsSpanned(dates.from, dates.to);
-      // Only about a year is stored; a longer span can only cost reads.
-      if (months.length > MAX_RANGE_MONTHS) return response(400, { error: `Ranges are limited to ${MAX_RANGE_MONTHS} months` });
-      const result = aggregateMovers(await getMoversDays(months), dates.from, dates.to);
-      // An empty range is an answer, not an error — same 200 + success:false as
-      // the other routes use, so the page's console stays clean.
-      if (!result) return response(200, { success: false, message: 'No sessions on record in that range' }, { cacheable: true });
-      return response(200, { success: true, ...result }, { cacheable: true });
-    }
-
-    // A date range on the Market Map: every index stock's points (added up),
-    // move and weight going into the range, for the session map and the
-    // attribution, plus the top lists across the whole listing from the
-    // session ledger. A stock's move is its real close-to-close from the
-    // ledger where there is one: compounding the movers' sessions only covers
-    // the sessions a stock was IN the index (one that left for the HSC list
-    // mid-range would show a part of its move). Dates in the path, never a
-    // query string (see the movers range route).
-    const sessionRange = method === 'GET' && path.match(/^\/api\/session\/([^/]+)\/([^/]+)\/?$/);
-    if (sessionRange) {
-      const dates = parseRange(sessionRange[1], sessionRange[2]);
-      if (!dates) return response(400, { error: 'Dates must be YYYY-MM-DD' });
-      const months = monthsSpanned(dates.from, dates.to);
-      if (months.length > MAX_RANGE_MONTHS) return response(400, { error: `Ranges are limited to ${MAX_RANGE_MONTHS} months` });
-      const [days, led, sectors] = await Promise.all([
-        getMoversDays(months),
-        getLedger(list => ledgerSpan(list, dates.from, dates.to)),
-        getSectors(),
-      ]);
-      if (led?.stale) return response(200, { success: false, message: 'The range is being refreshed — try again in a minute.' });
-      const agg = aggregateSession(days, dates.from, dates.to);
-      const span = led?.span;
-      if (!agg && !span) return response(200, { success: false, message: 'No sessions on record in that range' }, { cacheable: true });
-      const moves = span ? ledgerMoves(led.base, led.end, { baseDate: span.base }) : {};
-      const stocks = (agg?.stocks || []).map(([t, pts, pct, bp]) => [t, pts, moves[t] ?? pct, bp, sectors[t] || null]);
-      return response(200, {
-        success: true,
-        from: agg?.from ?? span.from, to: agg?.to ?? span.to, sessions: agg?.sessions ?? span.sessions,
-        change: agg?.change ?? null, pct: agg?.pct ?? null, estimate: agg?.estimate ?? null,
-        stocks,  // [ticker, pts, pct, weightBp, sector]
-        top: span ? rankLedger(led.base, led.end, { baseDate: span.base }) : null, // rows [ticker, close, pct, value, volume]
-      }, { cacheable: true });
-    }
-
-    // One session for the front page's heatmap and top lists: every stock's
-    // points, move, index weight and sector, plus the session's gainers,
-    // losers, value and volume. A date in the path, never a query string
-    // (see the range route above).
-    const session = method === 'GET' && path.match(/^\/api\/session\/([^/]+)\/?$/);
-    if (session) {
-      const dates = parseRange(session[1], session[1]);
-      if (!dates) return response(400, { error: 'Date must be YYYY-MM-DD' });
-      const date = dates.from;
-      // The ledger's span for exactly this session: nothing if it wasn't one.
-      const daySpan = list => { const sp = ledgerSpan(list, date, date); return sp?.to === date ? sp : null; };
-      const [days, led, sectors] = await Promise.all([getMoversDays([date.slice(0, 7)]), getLedger(daySpan), getSectors()]);
-      if (led?.stale) return response(200, { success: false, message: 'The session is being refreshed — try again in a minute.' });
-      // Before the first refresh writes the ledger, the old per-month top lists.
-      const top = led?.span ? rankLedger(led.base, led.end, { baseDate: led.span.base }) : led ? null : await getTopDay(date);
-      const day = days.find(d => d.date === date);
-      if (!day && !top) return response(200, { success: false, message: 'No session on record for that date' }, { cacheable: true });
-      const stocks = day
-        ? Object.entries(day.m || {}).map(([t, [pts, pct, bp]]) => [t, pts, pct, bp ?? null, sectors[t] || null])
-        : [];
-      return response(200, {
-        success: true,
-        date,
-        close: day?.close ?? null, change: day?.change ?? null, pct: day?.pct ?? null, estimate: day?.estimate ?? null,
-        stocks,  // [ticker, pts, pct, weightBp, sector]
-        top,     // { gain, lose, value, volume }: [ticker, close, pct, value, volume]
-      }, { cacheable: true });
-    }
-
-    // Bandarmology: written by the openclaw server job (jobs/bandarmology/), so
-    // there is no refresh route here — the Lambda cannot reach Stockbit.
-    if (method === 'GET' && (path === '/api/bandarmology' || path === '/api/bandarmology/')) {
-      const { updatedAt, asOf, attempted, rows } = await getBandarmology();
-      return response(200, { success: rows.length > 0, updatedAt, asOf, attempted, count: rows.length, data: rows }, { cacheable: true });
-    }
-    // One stock's series. The code is a path segment (CloudFront forwards no
-    // query strings to the API, see the movers range route).
-    const bandarStock = method === 'GET' && path.match(/^\/api\/bandarmology\/([A-Za-z]{4})\/?$/);
-    if (bandarStock) {
-      const code = bandarStock[1].toUpperCase();
-      const stock = await getBandarmologyStock(code);
-      if (!stock) return response(200, { success: false, message: `No bandarmology series for ${code}` }, { cacheable: true });
-      return response(200, { success: true, code, updatedAt: stock.updatedAt, count: stock.series.length, data: stock.series }, { cacheable: true });
-    }
-
-    // Foreign flow over one session (/api/foreign/{date}) or a range
-    // (/api/foreign/{from}/{to}), for the Market Map — written by the openclaw
-    // job, so no refresh route. Dates in the path, like the movers range.
-    const foreign = method === 'GET' && path.match(/^\/api\/foreign\/([^/]+)(?:\/([^/]+))?\/?$/);
-    if (foreign) {
-      const dates = parseRange(foreign[1], foreign[2] || foreign[1]);
-      if (!dates) return response(400, { error: 'Dates must be YYYY-MM-DD' });
-      const months = monthsSpanned(dates.from, dates.to);
-      if (months.length > MAX_RANGE_MONTHS) return response(400, { error: `Ranges are limited to ${MAX_RANGE_MONTHS} months` });
-      // The month before too: a stock's price move starts at its last close before the range.
-      const before = monthBefore(dates.from.slice(0, 7));
-      const result = foreignSpan(await getForeignDays([before, ...months]), dates.from, dates.to);
-      if (!result) return response(200, { success: false, message: 'No foreign flow on record in that range' }, { cacheable: true });
-      return response(200, { success: true, ...result }, { cacheable: true });
-    }
-
-    // Rides along with /api/ad/refresh like the 200-week page — no refresh route.
-    if (method === 'GET' && (path === '/api/movers' || path === '/api/movers/')) {
-      const { updatedAt, floatAsOf, rows } = await getMovers();
-      return response(200, { success: true, updatedAt, floatAsOf, count: rows.length, data: rows }, { cacheable: true });
-    }
-
     return response(404, { error: `Not found: ${method} ${path}` });
   } catch (err) {
     console.error('Handler error:', err);
