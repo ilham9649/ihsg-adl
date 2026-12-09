@@ -2,6 +2,8 @@
 // Stock Data Scraper (using Yahoo Finance v8 chart API)
 // ──────────────────────────────────────────────
 
+import { daysBetween } from '../lib/dates.js';
+
 const YAHOO_BASE = 'https://query1.finance.yahoo.com';
 
 /**
@@ -111,27 +113,30 @@ export async function fetchQuotes(ticker, daysBack = 60) {
 export const MAX_BAR_GAP_DAYS = 30;
 
 export function isStaleComparison(prevDate, currDate) {
-  return (new Date(currDate) - new Date(prevDate)) / 86400000 > MAX_BAR_GAP_DAYS;
+  return daysBetween(prevDate, currDate) > MAX_BAR_GAP_DAYS;
 }
 
 /**
- * Build per-day advance/decline/unchanged counts from per-ticker direction arrays.
- * Returns a map: { 'YYYY-MM-DD': { date, advances, declines, unchanged } }.
+ * Fold one ticker's daily bars into the per-day breadth counts, in place:
+ * dayMap is { date: { date, advances, declines, unchanged } }. A day it closed
+ * above its previous close is an advance, below a decline, equal unchanged.
+ *
+ * Classified on the ADJUSTED close, so ex-dividend days are not miscounted as
+ * declines (the root cause of the old A/D Line's downward drift). A comparison
+ * across a gap of more than MAX_BAR_GAP_DAYS is skipped (suspension resume, or
+ * a ticker code IDX reassigned to a different company), and the ticker only
+ * counts on the days it traded, so a delisted name simply stops counting.
+ * Folding ticker by ticker keeps memory bounded over the ~960-ticker scrape.
  */
-export function buildDailyCounts(allTickersAD) {
-  const dayMap = {};
-
-  for (const tickerAD of allTickersAD) {
-    for (const entry of tickerAD) {
-      if (!dayMap[entry.date]) {
-        dayMap[entry.date] = { date: entry.date, advances: 0, declines: 0, unchanged: 0 };
-      }
-      if (entry.direction === 'advance') dayMap[entry.date].advances++;
-      else if (entry.direction === 'decline') dayMap[entry.date].declines++;
-      else dayMap[entry.date].unchanged++;
-    }
+export function foldTicker(dayMap, quotes) {
+  for (let k = 1; k < quotes.length; k++) {
+    const prev = quotes[k - 1], curr = quotes[k];
+    if (isStaleComparison(prev.date, curr.date)) continue;
+    const day = dayMap[curr.date] || (dayMap[curr.date] = { date: curr.date, advances: 0, declines: 0, unchanged: 0 });
+    if (curr.adjClose > prev.adjClose) day.advances++;
+    else if (curr.adjClose < prev.adjClose) day.declines++;
+    else day.unchanged++;
   }
-
   return dayMap;
 }
 

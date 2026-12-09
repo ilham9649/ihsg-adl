@@ -3,13 +3,14 @@
 // ──────────────────────────────────────────────
 
 import { getAllTickers, IDX_TICKERS } from './lib/tickers.js';
-import { fetchChart, fetchQuotes, computeSeries, isStaleComparison } from './scrapers/yahoo.js';
+import { fetchChart, fetchQuotes, computeSeries, foldTicker } from './scrapers/yahoo.js';
 import { buildValuations, fetchShareCounts, indexValuation, mergeIndexHistory } from './scrapers/valuation.js';
 import { fetchHeadlines, filterToday } from './scrapers/news.js';
-import { wibDateString } from './lib/dates.js';
+import { wibDateString, addDays, monthBefore, monthsSpanned } from './lib/dates.js';
+import { forEachBatch } from './lib/batch.js';
 import { scoreSentiment } from './scrapers/sentiment.js';
 import { ma200wSnapshot, summarizeMa200w } from './scrapers/ma200w.js';
-import { computeMovers, moversHistoryStart, BASELINE_FLOATS, aggregateMovers, aggregateSession, parseRange, monthsSpanned, MOVERS_SESSIONS } from './scrapers/movers.js';
+import { computeMovers, moversHistoryStart, BASELINE_FLOATS, aggregateMovers, aggregateSession, parseRange, MOVERS_SESSIONS } from './scrapers/movers.js';
 import { foreignSpan } from './scrapers/bandarmology.js';
 import { createLedger, ledgerSpan, rankLedger, ledgerMoves } from './scrapers/ledger.js';
 import { buildFloatSnapshot } from './scrapers/freefloat.js';
@@ -38,10 +39,6 @@ function response(status, body, { cacheable = false } = {}) {
     },
     body: JSON.stringify(body),
   };
-}
-
-function sleep(ms) {
-  return new Promise(r => setTimeout(r, ms));
 }
 
 function getMethod(event) {
@@ -142,11 +139,8 @@ async function refreshData() {
     let successCount = 0;
     let failCount = 0;
 
-    const BATCH_SIZE = 6;
-    const BATCH_DELAY = 1500;
-
-    for (let i = 0; i < tickers.length; i += BATCH_SIZE) {
-      const batch = tickers.slice(i, i + BATCH_SIZE);
+    // Batches of 6, 1.5s apart: ~5 minutes for the listing, polite to Yahoo.
+    await forEachBatch(tickers, { size: 6, delayMs: 1500 }, async batch => {
       const results = await Promise.all(batch.map(ticker => Promise.all([
         fetchQuotes(ticker, DAYS_BACK),
         fetchShareCounts(ticker),
@@ -156,21 +150,7 @@ async function refreshData() {
         const [quotes, shares] = results[j];
         const MIN_DATA_POINTS = 10;
         if (quotes.length >= MIN_DATA_POINTS) {
-          for (let k = 1; k < quotes.length; k++) {
-            // Classify on ADJUSTED close so ex-dividend days are not miscounted
-            // as declines (the root cause of the old A/D Line's downward drift).
-            const prev = quotes[k - 1].adjClose;
-            const curr = quotes[k].adjClose;
-            const date = quotes[k].date;
-            // Don't classify against a stale previous close (suspension resume,
-            // or a ticker code IDX reassigned to a different company).
-            if (isStaleComparison(quotes[k - 1].date, date)) continue;
-            let day = dayMap[date];
-            if (!day) day = dayMap[date] = { date, advances: 0, declines: 0, unchanged: 0 };
-            if (curr > prev) day.advances++;
-            else if (curr < prev) day.declines++;
-            else day.unchanged++;
-          }
+          foldTicker(dayMap, quotes); // adjusted closes, stale gaps skipped (yahoo.js)
           successCount++;
 
           const snap = ma200wSnapshot(quotes, latestIndexDate);
@@ -190,11 +170,7 @@ async function refreshData() {
           });
         }
       }
-
-      if (i + BATCH_SIZE < tickers.length) {
-        await sleep(BATCH_DELAY);
-      }
-    }
+    });
 
     if (successCount === 0) {
       return { success: false, message: 'No ticker data fetched', successCount: 0, failCount };
@@ -344,8 +320,8 @@ async function refreshValuations() {
 // index weights: the movers' free-float weights, capped, HSC stocks out. The
 // breadth refresh writes them at 17:00 WIB, an hour before this job runs.
 async function refreshIndexValuation(rows, multiples) {
-  const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
-  const monthAgo = new Date(Date.parse(today) - 35 * 864e5).toISOString().slice(0, 10);
+  const today = wibDateString();
+  const monthAgo = addDays(today, -35);
   const [days, sectors, { history }] = await Promise.all([
     getMoversDays(monthsSpanned(monthAgo, today)), getSectors(), getIndexValuation(),
   ]);
@@ -614,8 +590,7 @@ export const handler = async (event) => {
       const months = monthsSpanned(dates.from, dates.to);
       if (months.length > MAX_RANGE_MONTHS) return response(400, { error: `Ranges are limited to ${MAX_RANGE_MONTHS} months` });
       // The month before too: a stock's price move starts at its last close before the range.
-      const [y, m] = dates.from.split('-').map(Number);
-      const before = m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
+      const before = monthBefore(dates.from.slice(0, 7));
       const result = foreignSpan(await getForeignDays([before, ...months]), dates.from, dates.to);
       if (!result) return response(200, { success: false, message: 'No foreign flow on record in that range' }, { cacheable: true });
       return response(200, { success: true, ...result }, { cacheable: true });

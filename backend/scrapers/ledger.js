@@ -28,12 +28,10 @@
 // trade at all in the range is in no list.
 
 import { isStaleComparison } from './yahoo.js';
+import { addDays, daysBetween } from '../lib/dates.js';
 
 export const TOP_N = 20;
 
-const DAY_MS = 86400000;
-const ageDays = (from, to) => Math.round((new Date(to + 'T00:00:00Z') - new Date(from + 'T00:00:00Z')) / DAY_MS);
-const minusDays = (date, n) => new Date(new Date(date + 'T00:00:00Z').getTime() - n * DAY_MS).toISOString().slice(0, 10);
 const round2 = v => Math.round(v * 100) / 100;
 
 /**
@@ -62,7 +60,7 @@ export function createLedger(sessions) {
             cumVal += bar.close * bar.volume;
           }
         }
-        if (close != null) days.get(date)[ticker] = [close, cumVol, Math.round(cumVal), ageDays(closeDate, date)];
+        if (close != null) days.get(date)[ticker] = [close, cumVol, Math.round(cumVal), daysBetween(closeDate, date)];
       }
     },
     result() { return days; },
@@ -96,7 +94,7 @@ export function ledgerSpan(dates, from, to) {
 // A stock's price move between two ledger sessions, or null without a live
 // starting close (see the header).
 function moveBetween(b, close, baseDate) {
-  const live = b && b[0] > 0 && (!baseDate || !isStaleComparison(minusDays(baseDate, b[3]), baseDate));
+  const live = b && b[0] > 0 && (!baseDate || !isStaleComparison(addDays(baseDate, -b[3]), baseDate));
   return live ? round2((close / b[0] - 1) * 100) : null;
 }
 

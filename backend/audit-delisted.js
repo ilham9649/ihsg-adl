@@ -11,6 +11,8 @@
 
 import { IDX_TICKERS, DELISTED_TICKERS } from './lib/tickers.js';
 import { fetchQuotes } from './scrapers/yahoo.js';
+import { daysBetween } from './lib/dates.js';
+import { forEachBatch } from './lib/batch.js';
 
 const DAYS_BACK = 6100;
 const MIN_DATA_POINTS = 10; // matches the refresh loop's usability bar
@@ -25,14 +27,13 @@ async function audit() {
   }
 
   const rows = [];
-  for (let i = 0; i < DELISTED_TICKERS.length; i += 5) {
-    const batch = DELISTED_TICKERS.slice(i, i + 5);
+  await forEachBatch(DELISTED_TICKERS, { size: 5, delayMs: 900 }, async batch => {
     const results = await Promise.all(batch.map(t => fetchQuotes(t + '.JK', DAYS_BACK)));
 
     results.forEach((quotes, k) => {
       let maxGap = 0, gapAfter = '';
       for (let j = 1; j < quotes.length; j++) {
-        const days = (new Date(quotes[j].date) - new Date(quotes[j - 1].date)) / 86400000;
+        const days = daysBetween(quotes[j - 1].date, quotes[j].date);
         if (days > maxGap) { maxGap = days; gapAfter = quotes[j - 1].date; }
       }
       rows.push({
@@ -44,9 +45,7 @@ async function audit() {
         gapAfter,
       });
     });
-
-    if (i + 5 < DELISTED_TICKERS.length) await new Promise(r => setTimeout(r, 900));
-  }
+  });
 
   console.log('code   bars   first        last         max_gap  after');
   for (const r of rows) {

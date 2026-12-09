@@ -32,6 +32,8 @@
 
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from 'node:fs';
 import { fetchChart } from '../backend/scrapers/yahoo.js';
+import { mean, sd } from '../backend/lib/stats.js';
+import { sleep } from '../backend/lib/batch.js';
 
 const [, , inputPath, ...flags] = process.argv;
 if (!inputPath) { console.error('usage: node research/lpm-backtest.mjs <bm_indicators.json> [--refresh-prices]'); process.exit(1); }
@@ -61,14 +63,12 @@ for (let i = 0; i < missing.length; i += 6) {
     try { prices[c] = (await fetchChart(`${c}.JK`, 2600)).map(q => [q.date, q.adjClose, q.close, q.volume]); }
     catch (e) { console.error(`price ${c}: ${e.message}`); prices[c] = []; }
   }));
-  await new Promise(r => setTimeout(r, 1500));
+  await sleep(1500);
   process.stderr.write(`prices ${Math.min(i + 6, missing.length)}/${missing.length}\r`);
 }
 if (missing.length) writeFileSync(priceFile, JSON.stringify(prices));
 
 // ── per-stock aligned series and signals ──────
-const mean = a => a.reduce((s, x) => s + x, 0) / a.length;
-const sd = a => { const m = mean(a); return Math.sqrt(a.reduce((s, x) => s + (x - m) ** 2, 0) / (a.length - 1)); };
 
 const stocks = {};   // code -> { dates[], idx{date:i}, adj[], value[], sig{name: []} }
 for (const c of codes) {

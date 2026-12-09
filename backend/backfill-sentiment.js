@@ -17,15 +17,12 @@ import { fetchChart } from './scrapers/yahoo.js';
 import { mergeHeadlines } from './scrapers/news.js';
 import { scoreSentiment } from './scrapers/sentiment.js';
 import { putSentiment, getAllSentiment } from './lib/db.js';
+import { sleep } from './lib/batch.js';
 
 const BACKFILL_CALENDAR_DAYS = 95; // ~3 months; trading days come out to ~63
 const DOMAINS = ['cnbcindonesia.com', 'investasi.kontan.co.id', 'finance.detik.com'];
 const MIN_HEADLINES = 3; // same bar as the live pipeline (MIN_TODAY_HEADLINES in index.js)
 const BRAVE_DELAY_MS = 1100; // Brave free tier is ~1 req/sec
-
-function sleep(ms) {
-  return new Promise(r => setTimeout(r, ms));
-}
 
 // Restricting to "IHSG" alone under-covers the day — real market moves get
 // reported without ever naming the index (a dividend announcement, a foreign

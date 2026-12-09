@@ -32,6 +32,7 @@
 import { isStaleComparison, MAX_BAR_GAP_DAYS } from './yahoo.js';
 import { FREE_FLOAT, FREE_FLOAT_AS_OF } from '../lib/freefloat.js';
 import { hscExcludedOn, floatOverrideOn } from '../lib/ihsg-rules.js';
+import { addDays, isIsoDate } from '../lib/dates.js';
 
 export const MOVERS_SESSIONS = 252; // one trading year — the window the estimate was checked over
 export const MOVERS_PER_SIDE = 5;
@@ -111,9 +112,7 @@ function alignCloses(bars, sessions) {
 export function moversHistoryStart(indexBars, sessions = MOVERS_SESSIONS) {
   const first = indexBars[Math.max(0, indexBars.length - sessions - 1)];
   if (!first) return null;
-  const d = new Date(first.date + 'T00:00:00Z');
-  d.setUTCDate(d.getUTCDate() - MAX_BAR_GAP_DAYS);
-  return d.toISOString().slice(0, 10);
+  return addDays(first.date, -MAX_BAR_GAP_DAYS);
 }
 
 /**
@@ -318,27 +317,8 @@ export function aggregateSession(days, from, to) {
   };
 }
 
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const isIsoDate = d => {
-  if (!ISO_DATE.test(d)) return false;
-  const t = new Date(d + 'T00:00:00Z');
-  return !isNaN(t) && t.toISOString().startsWith(d); // rejects 2026-13-01 and 2026-02-30
-};
-
 /** A from/to pair from a request path: both real YYYY-MM-DD dates, put in order. Null otherwise. */
 export function parseRange(from, to) {
   if (!isIsoDate(from) || !isIsoDate(to)) return null;
   return from <= to ? { from, to } : { from: to, to: from };
-}
-
-/** Every month (YYYY-MM) from `from` to `to` inclusive — the storage items a range reads. */
-export function monthsSpanned(from, to) {
-  const months = [];
-  let [y, m] = from.slice(0, 7).split('-').map(Number);
-  const [yEnd, mEnd] = to.slice(0, 7).split('-').map(Number);
-  while (y < yEnd || (y === yEnd && m <= mEnd)) {
-    months.push(`${y}-${String(m).padStart(2, '0')}`);
-    if (++m > 12) { m = 1; y++; }
-  }
-  return months;
 }

@@ -6,13 +6,14 @@
 import { strictEqual, ok, deepStrictEqual } from 'node:assert';
 import { test, describe } from 'node:test';
 
-import { buildDailyCounts, computeSeries, isStaleComparison, parseChart } from './scrapers/yahoo.js';
+import { foldTicker, computeSeries, isStaleComparison, parseChart } from './scrapers/yahoo.js';
 import { FALLBACK_TICKERS, IDX_TICKERS, DELISTED_TICKERS, getAllTickers } from './lib/tickers.js';
 import { dcfPerShare, residualIncomePerShare, isFinancial, median, trailingTwelveMonths, mostRecent, DISCOUNT_RATE, TERMINAL_GROWTH, perShareBasics, sectorMultiples, attachSectorValues, MIN_PEERS, revenueSeries, indexValuation, mergeIndexHistory, parseFundamentals } from './scrapers/valuation.js';
 import { parseRssItems, mergeHeadlines, filterToday } from './scrapers/news.js';
 import { parseScoreResponse, buildPrompt, MAX_EVENTS } from './scrapers/sentiment.js';
 import { weeklyCloses, ma200wSnapshot, summarizeMa200w } from './scrapers/ma200w.js';
-import { valueOn, capWeights, computeMovers, moversHistoryStart, aggregateMovers, aggregateSession, parseRange, monthsSpanned } from './scrapers/movers.js';
+import { valueOn, capWeights, computeMovers, moversHistoryStart, aggregateMovers, aggregateSession, parseRange } from './scrapers/movers.js';
+import { monthsSpanned } from './lib/dates.js';
 import { parseStat, buildFloatSnapshot, MIN_COVERAGE } from './scrapers/freefloat.js';
 import { createLedger, ledgerSpan, rankLedger, ledgerMoves } from './scrapers/ledger.js';
 import { HSC_SCHEDULE, hscExcludedOn, FLOAT_OVERRIDES, floatOverrideOn } from './lib/ihsg-rules.js';
@@ -118,32 +119,35 @@ describe('computeSeries — McClellan oscillator', () => {
   });
 });
 
-describe('buildDailyCounts', () => {
-  test('aggregates per-ticker directions into per-day counts', () => {
-    const counts = buildDailyCounts([
-      [
-        { date: '2026-01-01', direction: 'advance' },
-        { date: '2026-01-02', direction: 'decline' },
-      ],
-      [
-        { date: '2026-01-01', direction: 'decline' },
-        { date: '2026-01-02', direction: 'unchanged' },
-      ],
-    ]);
-    strictEqual(counts['2026-01-01'].advances, 1);
-    strictEqual(counts['2026-01-01'].declines, 1);
-    strictEqual(counts['2026-01-02'].unchanged, 1);
-    strictEqual(counts['2026-01-02'].declines, 1);
+describe('foldTicker — the breadth count the nightly refresh runs', () => {
+  const bar = (date, adjClose, close = adjClose) => ({ date, adjClose, close });
+
+  test('each ticker adds its own advance, decline or unchanged to the day', () => {
+    const days = {};
+    foldTicker(days, [bar('2026-01-01', 100), bar('2026-01-02', 101), bar('2026-01-05', 99)]);
+    foldTicker(days, [bar('2026-01-01', 50), bar('2026-01-02', 50), bar('2026-01-05', 51)]);
+    deepStrictEqual(days['2026-01-02'], { date: '2026-01-02', advances: 1, declines: 0, unchanged: 1 });
+    deepStrictEqual(days['2026-01-05'], { date: '2026-01-05', advances: 1, declines: 1, unchanged: 0 });
+    strictEqual(days['2026-01-01'], undefined); // a first bar has nothing to compare with
   });
 
-  test('feeds through computeSeries (dropping phantom days)', () => {
-    const allTickersAD = [
-      [{ date: '2026-01-01', direction: 'advance' }, { date: '2026-01-02', direction: 'advance' }],
-      [{ date: '2026-01-01', direction: 'advance' }, { date: '2026-01-02', direction: 'decline' }],
-    ];
-    const series = computeSeries(Object.values(buildDailyCounts(allTickersAD)));
+  test('classifies on the adjusted close: an ex-dividend drop is not a decline', () => {
+    const days = foldTicker({}, [bar('2024-03-13', 100, 5000), bar('2024-03-14', 100.2, 4810)]);
+    strictEqual(days['2024-03-14'].advances, 1);
+  });
+
+  test('skips the one comparison across a long halt, counts the rest', () => {
+    const days = foldTicker({}, [bar('2016-10-19', 10), bar('2016-10-20', 11), bar('2017-02-21', 18), bar('2017-02-22', 17)]);
+    strictEqual(days['2017-02-21'], undefined); // 124 days apart: a reopening, not a move
+    strictEqual(days['2017-02-22'].declines, 1);
+  });
+
+  test('feeds through computeSeries', () => {
+    const days = {};
+    foldTicker(days, [bar('2026-01-01', 1), bar('2026-01-02', 2), bar('2026-01-05', 3)]);
+    foldTicker(days, [bar('2026-01-01', 1), bar('2026-01-02', 2), bar('2026-01-05', 1)]);
+    const series = computeSeries(Object.values(days));
     strictEqual(series.length, 2);
-    // day1: 2 advances, 0 declines -> spread 2; day2: 1 advance, 1 decline -> spread 0
     strictEqual(series[0].spread, 2);
     strictEqual(series[1].spread, 0);
   });
@@ -1680,7 +1684,7 @@ describe('parseFundamentals — the currency a company files in now', () => {
 
 // ── Shared helpers (lib/dates.js, lib/stats.js, lib/batch.js) ──
 // The pages import these too (isoWeek, mean, ema), so a change here moves both sides.
-import { addDays, daysBetween, isIsoDate, monthBefore, monthsSpanned as spanMonths, isoWeek, wibDateString } from './lib/dates.js';
+import { addDays, daysBetween, isIsoDate, monthBefore, isoWeek, wibDateString } from './lib/dates.js';
 import { mean, sd, median as middle, percentile as pctile, ema } from './lib/stats.js';
 import { forEachBatch } from './lib/batch.js';
 
@@ -1702,7 +1706,7 @@ describe('dates — calendar days in UTC', () => {
   test('months', () => {
     strictEqual(monthBefore('2026-01'), '2025-12');
     strictEqual(monthBefore('2026-11'), '2026-10');
-    deepStrictEqual(spanMonths('2025-11-30', '2026-02-01'), ['2025-11', '2025-12', '2026-01', '2026-02']);
+    deepStrictEqual(monthsSpanned('2025-11-30', '2026-02-01'), ['2025-11', '2025-12', '2026-01', '2026-02']);
   });
   test('ISO weeks: the week that holds the Thursday names the year', () => {
     strictEqual(isoWeek('2026-01-01'), '2026-01'); // a Thursday

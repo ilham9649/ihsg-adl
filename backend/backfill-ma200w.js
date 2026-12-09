@@ -15,6 +15,7 @@ import { getAllTickers } from './lib/tickers.js';
 import { fetchChart, fetchQuotes } from './scrapers/yahoo.js';
 import { ma200wSnapshot, summarizeMa200w } from './scrapers/ma200w.js';
 import { putMa200wDaily, putMa200wSnapshot } from './lib/db.js';
+import { forEachBatch } from './lib/batch.js';
 
 // 200 weeks (~3.85y) of MA lookback + the year being backfilled + slack for
 // holidays/suspensions. Deliberately shorter than the daily refresh's
@@ -22,25 +23,18 @@ import { putMa200wDaily, putMa200wSnapshot } from './lib/db.js';
 // one only needs enough to sit behind the MA window.
 const DAYS_BACK = 2200;
 const BACKFILL_DAYS = 365;
-const BATCH_SIZE = 6;
-const BATCH_DELAY = 1500;
-
-function sleep(ms) {
-  return new Promise(r => setTimeout(r, ms));
-}
 
 async function backfill() {
   const tickers = await getAllTickers();
   console.log(`Fetching ${DAYS_BACK}d of history for ${tickers.length} tickers...`);
 
   const barsByTicker = new Map();
-  for (let i = 0; i < tickers.length; i += BATCH_SIZE) {
-    const batch = tickers.slice(i, i + BATCH_SIZE);
+  // Batches of 6, 1.5s apart, as the daily refresh does.
+  await forEachBatch(tickers, { size: 6, delayMs: 1500 }, async (batch, i) => {
     const results = await Promise.all(batch.map(t => fetchQuotes(t, DAYS_BACK)));
     batch.forEach((t, j) => barsByTicker.set(t, results[j]));
-    if (i + BATCH_SIZE < tickers.length) await sleep(BATCH_DELAY);
-    if ((i / BATCH_SIZE) % 20 === 0) console.log(`  fetched ${Math.min(i + BATCH_SIZE, tickers.length)}/${tickers.length}`);
-  }
+    if ((i / 6) % 20 === 0) console.log(`  fetched ${Math.min(i + 6, tickers.length)}/${tickers.length}`);
+  });
 
   // Trading-day calendar for the backfill window comes from the IHSG index's
   // own bars, not each ticker's — a suspended stock has no bar on a real

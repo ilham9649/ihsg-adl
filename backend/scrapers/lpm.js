@@ -37,14 +37,9 @@
 export const WINDOW = 200;
 export const PERCENTILE = 75;
 
-/** Linear-interpolated percentile (numpy's default), p in 0..100. */
-export function percentile(values, p) {
-  if (!values.length) return NaN;
-  const s = [...values].sort((a, b) => a - b);
-  const pos = (s.length - 1) * p / 100;
-  const lo = Math.floor(pos), hi = Math.ceil(pos);
-  return s[lo] + (s[hi] - s[lo]) * (pos - lo);
-}
+// numpy's linear percentile, the one the 186-stock check was made with.
+export { percentile } from '../lib/stats.js';
+import { percentile } from '../lib/stats.js';
 
 /**
  * Lots per trade for each window day, un-adjusting corporate actions: a window

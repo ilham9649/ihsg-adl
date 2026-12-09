@@ -18,6 +18,8 @@
 // daily breadth scrape — ~960 pages at a polite rate takes ~6 minutes. Each
 // run is stored as a dated snapshot, so the floats build their own history.
 
+import { forEachBatch } from '../lib/batch.js';
+
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
 const BATCH_SIZE = 4;
 const BATCH_DELAY = 1200;
@@ -59,14 +61,12 @@ export async function fetchFloatRatio(code) {
  */
 export async function buildFloatSnapshot(codes, { fetchRatio = fetchFloatRatio, delayMs = BATCH_DELAY } = {}) {
   const floats = {};
-  for (let i = 0; i < codes.length; i += BATCH_SIZE) {
-    const batch = codes.slice(i, i + BATCH_SIZE);
+  await forEachBatch(codes, { size: BATCH_SIZE, delayMs }, async batch => {
     const ratios = await Promise.all(batch.map(code => fetchRatio(code).catch(() => null)));
     batch.forEach((code, j) => {
       if (ratios[j] > 0) floats[code] = parseFloat(Math.min(1, ratios[j]).toFixed(3));
     });
-    if (delayMs && i + BATCH_SIZE < codes.length) await new Promise(r => setTimeout(r, delayMs));
-  }
+  });
   const count = Object.keys(floats).length;
   return {
     floats,
