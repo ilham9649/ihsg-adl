@@ -41,8 +41,8 @@ import Figure from '../components/Figure.astro';
     <Figure no="Fig. I" title="The reading over time" chart="sentiment" size="tall"
       dek="A 7-day trailing average — one read a day is noisy, so the average carries the trend. The faint dots are each day's raw score; before early December 2026 the score measured something else (see below).">
       <Fragment slot="legend">
-        <span class="legend-key"><span class="sw" style="background:#2f6b4f"></span>7-day average</span>
-        <span class="legend-key"><span class="sw" style="background:rgba(26,23,20,.3)"></span>Daily score</span>
+        <span class="legend-key"><span class="sw" style="--sw: var(--up)"></span>7-day average</span>
+        <span class="legend-key"><span class="sw" style="--sw: rgba(26,23,20,.3)"></span>Daily score</span>
       </Fragment>
       <Fragment slot="how">
         <p>Green above the neutral line, red below. <b>Until early December 2026 the score read the mood of the headlines</b>,

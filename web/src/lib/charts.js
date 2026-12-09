@@ -408,10 +408,10 @@ export class PaneChart extends Chart {
     this.series = panes.map((pane, i) => this.addPane(pane, i));
     const axis = 28;
     this.host.style.height = panes.reduce((h, p) => h + p.height, 0) + axis + 'px';
-    const apply = () => this.chart.panes().forEach((p, i) => panes[i] && p.setHeight(panes[i].height));
-    apply();
+    // Each pane's share of the height, kept through any resize (a stretch
+    // factor is proportional; a pixel height is lost when the chart refits).
+    this.chart.panes().forEach((p, i) => p.setStretchFactor(panes[i].height));
     if (this.rows.length) this.setData(this.rows);
-    requestAnimationFrame(apply); // once the host has its new height
   }
 
   addPane(pane, i) {

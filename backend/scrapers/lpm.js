@@ -19,7 +19,7 @@
 // the shape of a stock's line, only its height, so signals can use k = 1.
 //
 // ⚠️ INPUTS MUST BE GROSS, PER BROKER, WITH TRADE COUNTS. A net broker summary
-// (one side per broker, e.g. GoAPI's, see foreign.js) cannot produce LPM: the
+// (one side per broker, e.g. GoAPI's) cannot produce LPM: the
 // qualification test needs each broker's buy lots/trades and sell lots/trades
 // separately. Stockbit's `/marketdetectors/{code}` with TRANSACTION_TYPE_GROSS,
 // MARKET_BOARD_REGULER is the source the formula was verified against.
