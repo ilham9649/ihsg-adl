@@ -3,24 +3,17 @@
 // Everything here is derived in the browser from /api/ad (indicators.js);
 // the reading period slices what the charts and the record show.
 // ──────────────────────────────────────────────
-import { BreadthChart } from './breadth-chart.js';
+import { SeriesChart, linkCharts } from './charts.js';
 import { getJson, setFreshness, setFreshnessError, debounce, sparkline } from './shared.js';
 import { PCT_SMOOTH_WINDOW, THRUST_RULES, attachAll } from './indicators.js';
-import { HoverSync, linkBreadth } from './sync.js';
-
-// ── Palette ──
-const GOLD = '#a67a26', SLATE = '#3f5170', INK = '#1a1714';
-const UP = '#2f6b4f', DOWN = '#b0392c';
-const ZONE_UP = 'rgba(47,107,79,0.10)';
-// Neutral band: marks a notable region that is neither bullish nor bearish.
-const ZONE_FAINT = 'rgba(26,23,20,0.055)';
-
+import { dataTable } from './table.js';
+import { UP, DOWN, INK, GOLD, SLATE, UP_WASH, INK_WASH } from './palette.js';
+import { dayText, ordinal, pctOf, signed, fixed, whole } from './format.js';
+import { mean } from '../../../backend/lib/stats.js';
 
 let allData = [];
 let range = '252';  // the reading period: trailing sessions, 'ytd', or '0' for all
-const panels = {};  // panel id → BreadthChart (built once, re-fed on every render)
-const longDate = ds => new Date(ds + 'T00:00:00Z').toLocaleDateString('en-GB',
-  { weekday: 'short', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+const panels = {};  // panel id → SeriesChart (built once, re-fed on every render)
 
 // ── Init ──
 document.querySelectorAll('#period button').forEach(btn => btn.addEventListener('click', () => {
@@ -28,8 +21,7 @@ document.querySelectorAll('#period button').forEach(btn => btn.addEventListener(
   document.querySelectorAll('#period button').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
   renderAll();
 }));
-document.getElementById('date-filter').addEventListener('input', debounce(() => { tableLimit = TABLE_PAGE; renderTable(getFilteredData()); }));
-document.getElementById('record-more').addEventListener('click', () => { tableLimit = Infinity; renderTable(getFilteredData()); });
+document.getElementById('date-filter').addEventListener('input', debounce(() => renderTable(getFilteredData(), { reset: true })));
 document.querySelectorAll('.figure-legend input[type=checkbox]').forEach(cb => cb.addEventListener('change', applyMaToggles));
 
 // Show/hide breadth lines from the legend chips (unchecked → hidden key).
@@ -68,18 +60,17 @@ function getFilteredData() {
 
 function renderAll() {
   const data = getFilteredData();
-  HoverSync.reset();
   renderCards();
   renderPanels(data);
   renderTable(data);
 }
 
 // ── Chart panels ──
-// The page draws each legend once, in the figure head, so the canvases don't.
+// The page draws each legend once, in the figure head. Neutral bands (INK_WASH)
+// mark a notable region that is neither bullish nor bearish.
 const PANEL_SPECS = {
   adline: {
-    panel: 'series', field: 'pctAdvancingMA', rawField: 'pctAdvancing', legend: false,
-    label: '% ADVANCING', tipLabel: `${PCT_SMOOTH_WINDOW}-day avg`, ref: 50, unit: '%',
+    field: 'pctAdvancingMA', rawField: 'pctAdvancing', tipLabel: `${PCT_SMOOTH_WINDOW}-day avg`, ref: 50, unit: '%',
     overlays: [
       { field: 'pctAdvancingMA100', color: GOLD, width: 1.4, label: '100-day' },
       { field: 'pctAdvancingMA200', color: SLATE, width: 1.6, label: '200-day' },
@@ -87,63 +78,57 @@ const PANEL_SPECS = {
   },
 
   zbt: {
-    panel: 'series', field: 'zbt', legend: false,
-    label: 'ZWEIG THRUST', tipLabel: '10-day EMA',
+    field: 'zbt', tipLabel: '10-day EMA',
     ref: 50, unit: '%', yMin: 20, yMax: 70, markField: 'idxThrust',
     zones: [
-      { from: -Infinity, to: 40, fill: ZONE_FAINT },                 // oversold setup
-      { from: THRUST_RULES.idxThrust, to: Infinity, fill: ZONE_UP }, // Jakarta rule
-      { from: THRUST_RULES.thrust, to: Infinity, fill: ZONE_UP },    // Zweig's bar, stacks darker
+      { from: -Infinity, to: 40, fill: INK_WASH },                   // oversold setup
+      { from: THRUST_RULES.idxThrust, to: Infinity, fill: UP_WASH }, // Jakarta rule
+      { from: THRUST_RULES.thrust, to: Infinity, fill: UP_WASH },    // Zweig's bar, stacks darker
     ],
   },
 
   // Neutral bands and plain lines: the reading is where the lines sit against
   // 20 and 80, and a red/green split at 50 on top of the bands only muddied it.
   stoch: {
-    panel: 'series', field: 'stochK', legend: false, area: false, lineColor: INK,
-    label: 'STOCHASTIC', tipLabel: '%K',
+    field: 'stochK', area: false, lineColor: INK, tipLabel: '%K',
     ref: 50, yMin: 0, yMax: 100, tipAd: false,
     overlays: [{ field: 'stochD', color: SLATE, width: 1.6, label: '%D' }],
     zones: [
-      { from: 0, to: 20, fill: ZONE_FAINT },
-      { from: 80, to: 100, fill: ZONE_FAINT },
+      { from: 0, to: 20, fill: INK_WASH },
+      { from: 80, to: 100, fill: INK_WASH },
     ],
   },
 
   shinohara: {
-    panel: 'series', field: 'shinSpread', legend: false,
-    label: 'WEAK − STRONG', tipLabel: 'Weak − Strong',
+    field: 'shinSpread', tipLabel: 'Weak − Strong',
     ref: 0, tipAd: false,
-    zones: [{ from: 100, to: Infinity, fill: ZONE_UP }],
+    zones: [{ from: 100, to: Infinity, fill: UP_WASH }],
   },
 };
 
+// Built once, the first time there is data; every panel shares the same rows,
+// so a hover on any marks the same session on all of them.
 function renderPanels(data) {
-  for (const [id, spec] of Object.entries(PANEL_SPECS)) {
-    const canvas = document.getElementById(id + '-chart');
-    const tip = document.getElementById(id + '-tip');
-    if (!canvas || !tip) continue;
-    if (!panels[id]) panels[id] = new BreadthChart(canvas, tip, spec);
-    panels[id].setData(data);
-    linkBreadth(panels[id]);
+  if (!Object.keys(panels).length) {
+    for (const [id, spec] of Object.entries(PANEL_SPECS)) {
+      const host = document.getElementById(id + '-chart');
+      if (host) panels[id] = new SeriesChart(host, document.getElementById(id + '-tip'), spec);
+    }
+    linkCharts(Object.values(panels));
   }
+  for (const chart of Object.values(panels)) chart.setData(data);
   applyMaToggles();
 }
 
 
 // ── Headline and tiles ──
-function ordinal(n) {
-  const t = n % 100;
-  const suffix = (t >= 11 && t <= 13) ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th';
-  return n + suffix;
-}
 
 function renderCards() {
   if (!allData.length) return;
   const at = allData.length - 1;
   const latest = allData[at];
   const pa = latest.pctAdvancing;
-  document.getElementById('hero-date').textContent = longDate(latest.date);
+  document.getElementById('hero-date').textContent = dayText(latest.date);
   if (pa != null) {
     const broad = pa >= 50;
     const heroNum = document.getElementById('pct-advancing');
@@ -170,15 +155,13 @@ function renderCards() {
   // six-month return after each with an ordinary day's.
   const H = 126;
   const fwd = i => i + H < allData.length && allData[i].ihsg && allData[i + H].ihsg ? allData[i + H].ihsg / allData[i].ihsg - 1 : null;
-  const mean = v => v.reduce((a, b) => a + b, 0) / v.length;
   const idx = allData.map((d, i) => d.idxThrust ? i : -1).filter(i => i >= 0);
   const episodes = idx.filter((i, k) => k === 0 || i - idx[k - 1] > 63);
   const after = episodes.map(fwd).filter(v => v != null);
   const base = allData.map((_, i) => fwd(i)).filter(v => v != null);
-  const pct = v => (v >= 0 ? '+' : '') + (v * 100).toFixed(1) + '%';
   document.getElementById('idx-count').textContent = `${episodes.length} episodes`;
-  document.getElementById('idx-after').textContent = after.length ? pct(mean(after)) : '—';
-  document.getElementById('idx-base').textContent = base.length ? pct(mean(base)) : '—';
+  document.getElementById('idx-after').textContent = after.length ? pctOf(mean(after)) : '—';
+  document.getElementById('idx-base').textContent = base.length ? pctOf(mean(base)) : '—';
 
   document.getElementById('universe-count').textContent = latest.advances + latest.declines + latest.unchanged;
 
@@ -189,8 +172,8 @@ function renderCards() {
     ['declines', latest.declines, null, d => d.declines, 'down'],
     ['unchanged', latest.unchanged, null, d => d.unchanged, ''],
     ['ratio', latest.ratio.toFixed(2), 1, d => d.ratio, latest.ratio >= 1 ? 'up' : 'down'],
-    ['spread', (latest.spread >= 0 ? '+' : '') + latest.spread, 0, d => d.spread, latest.spread >= 0 ? 'up' : 'down'],
-    ['mcclellan', (latest.mcClellan >= 0 ? '+' : '') + latest.mcClellan.toFixed(1), 0, d => d.mcClellan, latest.mcClellan >= 0 ? 'up' : 'down'],
+    ['spread', signed(latest.spread, 0), 0, d => d.spread, latest.spread >= 0 ? 'up' : 'down'],
+    ['mcclellan', signed(latest.mcClellan, 1), 0, d => d.mcClellan, latest.mcClellan >= 0 ? 'up' : 'down'],
   ];
   for (const [id, text, ref, get, tone] of tiles) {
     const el = document.getElementById(id);
@@ -202,8 +185,7 @@ function renderCards() {
 
 
 // ── The daily record ──
-const num = (v, dp = 1) => v == null ? '—' : v.toFixed(dp);
-const signed = (v, dp = 0) => v == null ? '—' : (v >= 0 ? '+' : '') + v.toFixed(dp);
+const num = (v, dp = 1) => (v == null ? '—' : fixed(v, dp));
 const above = (ref) => (v) => v == null ? null : (v >= ref ? 'td-positive' : 'td-negative');
 
 // Columns in groups, so sixteen of them read as four questions. Green/red
@@ -212,13 +194,13 @@ const above = (ref) => (v) => v == null ? null : (v >= ref ? 'td-positive' : 'td
 const TABLE_GROUPS = [
   { head: '', cols: [
     { key: 'date', head: 'Date', desc: 'Trading session', get: d => d.date, num: false },
-    { key: 'ihsg', head: 'IHSG', desc: 'Index close', get: d => d.ihsg == null ? '—' : Math.round(d.ihsg).toLocaleString('en-US') },
+    { key: 'ihsg', head: 'IHSG', desc: 'Index close', get: d => whole(d.ihsg) },
   ] },
   { head: 'The count', cols: [
     { key: 'advances', head: 'Adv', desc: 'Companies that closed higher', get: d => d.advances },
     { key: 'declines', head: 'Dec', desc: 'Companies that closed lower', get: d => d.declines },
     { key: 'unchanged', head: 'Unch', desc: 'Closed flat, or did not trade', get: d => d.unchanged },
-    { key: 'spread', head: 'Spread', desc: 'Advances minus declines', get: d => signed(d.spread), cls: d => above(0)(d.spread) },
+    { key: 'spread', head: 'Spread', desc: 'Advances minus declines', get: d => signed(d.spread, 0), cls: d => above(0)(d.spread) },
     { key: 'ratio', head: 'Ratio', desc: 'Advances per decline; 1.00 is even', get: d => num(d.ratio, 2) },
   ] },
   { head: 'Breadth', cols: [
@@ -235,86 +217,24 @@ const TABLE_GROUPS = [
     { key: 'shinSpread', head: 'W−S', desc: 'Shinohara Weak minus Strong; above 100 extremely oversold', get: d => num(d.shinSpread) },
   ] },
 ];
-const TABLE_COLS = TABLE_GROUPS.flatMap((g, gi) => g.cols.map((c, ci) => ({ ...c, groupStart: gi > 0 && ci === 0 })));
 
-const TABLE_PAGE = 50;
-let tableLimit = TABLE_PAGE;
-let sortKey = 'date';
-let sortDir = -1; // most recent session first
+const dateQuery = () => document.getElementById('date-filter').value.trim();
+const record = dataTable({
+  table: document.getElementById('data-table'),
+  groups: TABLE_GROUPS,
+  sort: { key: 'date', dir: -1 }, // most recent session first
+  count: document.getElementById('record-count'),
+  more: document.getElementById('record-more'),
+  noun: ['session', 'sessions'],
+  countText: (shown, all) => (dateQuery()
+    ? `${all.toLocaleString('en-US')} of ${allData.length.toLocaleString('en-US')} sessions match`
+    : `${shown.toLocaleString('en-US')} of ${all.toLocaleString('en-US')} sessions`),
+});
 
-function sortRows(rows) {
-  return rows.slice().sort((a, b) => {
-    const x = a[sortKey], y = b[sortKey];
-    if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1; // blanks last
-    return x > y ? sortDir : x < y ? -sortDir : 0;
-  });
-}
-
-function renderTableHead() {
-  const thead = document.querySelector('#data-table thead');
-  if (thead.children.length) return;
-  const groups = document.createElement('tr');
-  groups.className = 'groups';
-  for (const g of TABLE_GROUPS) {
-    const th = document.createElement('th');
-    th.colSpan = g.cols.length;
-    th.textContent = g.head;
-    groups.appendChild(th);
-  }
-  const heads = document.createElement('tr');
-  for (const c of TABLE_COLS) {
-    const th = document.createElement('th');
-    if (c.num !== false) th.classList.add('num');
-    if (c.groupStart) th.classList.add('group-start');
-    th.scope = 'col';
-    th.title = `${c.desc} — click to sort`;
-    th.dataset.key = c.key;
-    th.tabIndex = 0;
-    th.textContent = c.head;
-    const sort = () => {
-      sortDir = sortKey === c.key ? -sortDir : -1;
-      sortKey = c.key;
-      renderTable(getFilteredData());
-    };
-    th.addEventListener('click', sort);
-    th.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); sort(); } });
-    heads.appendChild(th);
-  }
-  thead.append(groups, heads);
-}
-
-function renderTable(data) {
-  renderTableHead();
-  const query = document.getElementById('date-filter').value.trim();
-  // A search reaches the whole record: the period only slices backwards from today.
-  const rows = sortRows(query ? allData.filter(d => d.date.includes(query)) : data);
-  const shown = rows.slice(0, tableLimit);
-  const frag = document.createDocumentFragment();
-  for (const d of shown) {
-    const tr = document.createElement('tr');
-    for (const c of TABLE_COLS) {
-      const td = document.createElement('td');
-      const cls = c.cls ? c.cls(d) : null;
-      if (cls) td.className = cls;
-      if (c.num !== false) td.classList.add('num');
-      if (c.groupStart) td.classList.add('group-start');
-      td.textContent = c.get(d);
-      tr.appendChild(td);
-    }
-    frag.appendChild(tr);
-  }
-  document.querySelector('#data-table tbody').replaceChildren(frag);
-  document.querySelectorAll('#data-table thead th[data-key]').forEach(th => {
-    const on = th.dataset.key === sortKey;
-    th.dataset.sorted = on ? (sortDir === 1 ? 'asc' : 'desc') : '';
-    th.setAttribute('aria-sort', on ? (sortDir === 1 ? 'ascending' : 'descending') : 'none');
-  });
-  const more = document.getElementById('record-more');
-  more.hidden = shown.length >= rows.length;
-  more.textContent = `Show all ${rows.length.toLocaleString('en-US')} sessions`;
-  document.getElementById('record-count').textContent = query
-    ? `${rows.length} of ${allData.length.toLocaleString('en-US')} sessions match`
-    : `${shown.length.toLocaleString('en-US')} of ${rows.length.toLocaleString('en-US')} sessions`;
+// A search reaches the whole record: the period only slices backwards from today.
+function renderTable(data, opts) {
+  const query = dateQuery();
+  record.render(query ? allData.filter(d => d.date.includes(query)) : data, opts);
 }
 
 

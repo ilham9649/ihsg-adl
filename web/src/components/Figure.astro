@@ -1,11 +1,12 @@
 ---
-// One figure: number, title, optional legend, a one-sentence dek, the chart,
+// One figure: number, title, optional legend, a one-sentence dek, the chart
+// (a host lib/charts.js draws into),
 // and the long explanation folded behind "How to read this".
 interface Props {
   no: string;
   title: string;
   dek?: string;
-  chart?: string;      // id prefix: renders <canvas id="{chart}-chart"> + tooltip
+  chart?: string;      // id prefix: renders <div id="{chart}-chart"> for lib/charts.js + tooltip
   size?: 'short' | 'tall' | '';
 }
 const { no, title, dek, chart, size = '' } = Astro.props;
@@ -20,7 +21,7 @@ const hasHow = Astro.slots.has('how');
   {Astro.slots.has('dek') ? <p class="figure-dek"><slot name="dek" /></p> : dek && <p class="figure-dek">{dek}</p>}
   {chart && (
     <div class={`chart ${size}`}>
-      <canvas id={`${chart}-chart`} role="img" aria-label={`${title} chart`}></canvas>
+      <div class="chart-host" id={`${chart}-chart`} role="img" aria-label={`${title} chart`}></div>
       <div class="bc-tip" id={`${chart}-tip`}></div>
     </div>
   )}

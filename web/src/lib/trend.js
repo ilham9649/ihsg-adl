@@ -3,21 +3,18 @@
 // The backend computes the readings (scrapers/ma200w.js); this page charts
 // the daily trend, draws the distribution, and lists the stocks.
 // ──────────────────────────────────────────────
-import { BreadthChart } from './breadth-chart.js';
-import { getJson, setFreshness, setFreshnessError, longDate, debounce, sparkline } from './shared.js';
+import { SeriesChart, linkCharts } from './charts.js';
+import { getJson, setFreshness, setFreshnessError, debounce, sparkline, svgEl } from './shared.js';
 import { dataTable } from './table.js';
-
-const UP = '#2f6b4f', DOWN = '#b0392c', GOLD = '#a67a26', SLATE = '#3f5170', INK = '#1a1714';
+import { UP, DOWN, GOLD, SLATE, INK } from './palette.js';
+import { whole, pct, ordinal, dateText } from './format.js';
 const NEAR_BAND = 5; // must match summarizeMa200w's default band on the backend
 
 let allRows = [];
 let trend = [];
 let band = 'all';
 
-const rupiah = v => v == null ? '—' : Math.round(v).toLocaleString('en-US');
-const signedPct = v => v == null ? '—' : (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(1) + '%';
 const tone = v => v == null ? null : (v >= 0 ? 'td-positive' : 'td-negative');
-const ordinal = n => n + ((n % 100 >= 11 && n % 100 <= 13) ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
 
 // ── Headline ──
 function renderLede() {
@@ -27,7 +24,7 @@ function renderLede() {
   const share = c => (c / n * 100).toFixed(1) + '%';
 
   document.getElementById('universe-count').textContent = n;
-  document.getElementById('hero-date').textContent = latest ? longDate(latest.date) : '—';
+  document.getElementById('hero-date').textContent = latest ? dateText(latest.date) : '—';
   const nearCount = count(r => Math.abs(r.pctFromMa) <= NEAR_BAND);
   const near = latest ? latest.pctNear : nearCount / n * 100;
   document.getElementById('near-pct').textContent = near.toFixed(1) + '%';
@@ -54,7 +51,7 @@ function renderLede() {
   const sorted = allRows.map(r => r.pctFromMa).sort((a, b) => a - b);
   const med = sorted[Math.floor(sorted.length / 2)];
   const medEl = document.getElementById('median-dist');
-  medEl.textContent = signedPct(med);
+  medEl.textContent = pct(med);
   medEl.className = 'tile-value ' + (med >= 0 ? 'up' : 'down');
 }
 const shiftYear = ds => (Number(ds.slice(0, 4)) - 1) + ds.slice(4);
@@ -63,32 +60,23 @@ const shiftYear = ds => (Number(ds.slice(0, 4)) - 1) + ds.slice(4);
 const charts = {};
 function renderCharts() {
   const specs = {
-    near: { panel: 'series', field: 'pctNear', legend: false, area: false, lineColor: GOLD, tipLabel: '% near', unit: '%', tipAd: false },
-    // The line splits at 50%: above it, most of the market is under its own line.
-    below: { panel: 'series', field: 'pctBelow', legend: false, area: false, lineColor: SLATE, tipLabel: '% below', unit: '%', ref: 50, tipAd: false },
+    near: { field: 'pctNear', area: false, lineColor: GOLD, tipLabel: '% near', unit: '%', tipAd: false },
+    // The dashed line marks 50%: above it, most of the market is under its own line.
+    below: { field: 'pctBelow', area: false, lineColor: SLATE, tipLabel: '% below', unit: '%', ref: 50, tipAd: false },
   };
-  const subs = [];
-  for (const [id, spec] of Object.entries(specs)) {
-    if (!charts[id]) charts[id] = new BreadthChart(document.getElementById(id + '-chart'), document.getElementById(id + '-tip'), spec);
-    charts[id].setData(trend);
-    subs.push(charts[id]);
+  if (!charts.near) {
+    for (const [id, spec] of Object.entries(specs)) {
+      charts[id] = new SeriesChart(document.getElementById(id + '-chart'), document.getElementById(id + '-tip'), spec);
+    }
+    // The two panels share one date axis, so hovering either marks both.
+    linkCharts(Object.values(charts));
   }
-  // The two panels share one date axis, so hovering either marks both.
-  for (const c of subs) {
-    c.onHover = i => subs.forEach(o => o !== c && o.setHover(i));
-    c.onLeave = () => subs.forEach(o => o !== c && o.clearHover());
-  }
+  for (const chart of Object.values(charts)) chart.setData(trend);
 }
 
 // ── Distribution ──
-const SVG_NS = 'http://www.w3.org/2000/svg';
 const H_MIN = -100, H_MAX = 150, H_STEP = 5;
 const H_W = 1000, H_H = 220, H_TOP = 8, H_BOTTOM = 212;
-const svgEl = (name, attrs) => {
-  const node = document.createElementNS(SVG_NS, name);
-  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
-  return node;
-};
 
 function renderHistogram() {
   const svg = document.getElementById('hist');
@@ -120,7 +108,9 @@ function renderHistogram() {
   const axis = document.getElementById('hist-axis');
   axis.replaceChildren(...[-100, -50, 0, 50, 100, 150].map(v => {
     const s = document.createElement('span');
-    s.style.cssText = `position:absolute;top:6px;left:${x(v) / H_W * 100}%;transform:translateX(${v === -100 ? '0' : v === 150 ? '-100%' : '-50%'})`;
+    // Each end anchors to its edge, the rest centre on their tick.
+    s.className = 'hist-tick' + (v === H_MIN ? ' at-start' : v === H_MAX ? ' at-end' : '');
+    s.style.left = `${x(v) / H_W * 100}%`;
     s.textContent = v === 0 ? 'the line' : v === 150 ? '+150%+' : (v > 0 ? '+' : '−') + Math.abs(v) + '%';
     return s;
   }));
@@ -140,7 +130,7 @@ function renderHistogram() {
     active = bars[i];
     active.rect.setAttribute('fill-opacity', 1);
     const hi = active.lo + H_STEP;
-    label.textContent = active.lo >= H_MAX - H_STEP ? `+${active.lo}% or more` : `${signedPct(active.lo)} to ${signedPct(hi)}`;
+    label.textContent = active.lo >= H_MAX - H_STEP ? `+${active.lo}% or more` : `${pct(active.lo)} to ${pct(hi)}`;
     readout.textContent = `${active.count} stock${active.count === 1 ? '' : 's'} — ${(active.count / allRows.length * 100).toFixed(1)}% of the universe`;
   };
   svg.addEventListener('pointermove', pick);
@@ -160,9 +150,9 @@ const stocks = dataTable({
   cols: [
     { key: 'rank', head: '#', desc: 'Rank by distance from the line, nearest first', get: d => d.rank },
     { key: 'ticker', head: 'Code', desc: 'IDX ticker', get: d => d.ticker, num: false },
-    { key: 'price', head: 'Price', desc: 'Latest close, rupiah', get: d => rupiah(d.price) },
-    { key: 'ma200w', head: '200W avg', desc: 'Average close over the trailing 200 weeks, rupiah', get: d => rupiah(d.ma200w) },
-    { key: 'pctFromMa', head: 'Distance', desc: 'How far the price sits from its own 200-week average; negative means below it', get: d => signedPct(d.pctFromMa), cls: d => tone(d.pctFromMa) },
+    { key: 'price', head: 'Price', desc: 'Latest close, rupiah', get: d => whole(d.price) },
+    { key: 'ma200w', head: '200W avg', desc: 'Average close over the trailing 200 weeks, rupiah', get: d => whole(d.ma200w) },
+    { key: 'pctFromMa', head: 'Distance', desc: 'How far the price sits from its own 200-week average; negative means below it', get: d => pct(d.pctFromMa), cls: d => tone(d.pctFromMa) },
     { key: 'asOf', head: 'As of', desc: 'The most recent trading date this reading is based on', get: d => d.asOf || '—' },
   ],
   count: document.getElementById('row-count'), more: document.getElementById('row-more'), noun: ['stock', 'stocks'],

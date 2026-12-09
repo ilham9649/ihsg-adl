@@ -4,10 +4,10 @@
 // jobs/bandarmology/); this page lists the stocks and charts the one picked.
 // Readings are put in words here: lpm20z → "Strong buying" … "Strong selling".
 // ──────────────────────────────────────────────
-import { PaneChart } from './pane-chart.js';
+import { PaneChart } from './charts.js';
 import { getJson, setFreshness, setFreshnessError, debounce } from './shared.js';
-
-const GOLD = '#a67a26', SLATE = '#3f5170';
+import { GOLD, SLATE } from './palette.js';
+import { pctOf, compact, rupiahFlow, whole, NONE } from './format.js';
 
 let rows = [];
 let band = 'all';
@@ -18,16 +18,9 @@ const seriesCache = new Map();
 const $ = id => document.getElementById(id);
 
 // ── Words and numbers ──
-const pct = v => v == null ? '—' : (v >= 0 ? '+' : '−') + Math.abs(v * 100).toFixed(1) + '%';
-const rp = v => {
-  if (v == null) return '—';
-  const a = Math.abs(v), s = v < 0 ? '−' : '+';
-  if (a >= 1e12) return s + (a / 1e12).toFixed(1) + 'T';
-  if (a >= 1e9) return s + (a / 1e9).toFixed(1) + 'B';
-  if (a >= 1e6) return s + (a / 1e6).toFixed(0) + 'M';
-  return s + Math.round(a).toLocaleString('en-US');
-};
-const rpPlain = v => rp(v).replace(/^[+−]/, '');
+const pct = v => pctOf(v);                           // ret20 is a fraction
+const rp = v => compact(v, { sign: true });             // +1.2T, −340B
+const rpPlain = v => (v == null ? NONE : compact(Math.abs(v)));
 const price = v => v == null ? '—' : Number(v).toLocaleString('en-US');
 
 const isBuy = r => r.lpm20z != null && r.lpm20z >= 1;
@@ -130,13 +123,13 @@ function markSelected() {
 
 // ── One stock: one chart, price on top, the readings picked underneath ──
 const PANES = {
-  price: { label: 'Price', kind: 'candle', height: 300, fmt: v => Math.round(v).toLocaleString('en-US') },
+  price: { label: 'Price', kind: 'candle', height: 300, fmt: whole },
   lpm: { label: 'Big-money pressure', tipLabel: 'Pressure', kind: 'line', field: 'lpm', color: GOLD, height: 120,
     note: 'Rises on days when large orders lean to buying, falls when they lean to selling. The direction matters, not the level.' },
   lpmday: { label: 'Day by day', tipLabel: 'Big money, day', kind: 'bars', field: 'lpmChange', height: 90, signColor: true,
     note: "Each session's push. Green, large buyers outweighed large sellers; red, the reverse." },
   flow: { label: 'Foreign money', tipLabel: 'Foreign', kind: 'line', field: 'flow', area0: true, height: 110, signColor: true,
-    tipFmt: v => rp(v).replace(/^([+−])/, '$1Rp '),
+    tipFmt: v => rupiahFlow(v),
     note: 'Running total of foreign buying minus selling, in rupiah.' },
   vr: { label: 'Churn', kind: 'line', field: 'vr', color: SLATE, height: 90, fmt: v => v.toFixed(1), tipFmt: v => v.toFixed(2),
     note: 'How many times the shares that changed hands were traded back and forth. Near 1, one-way flow; high, brokers trading with each other.' },
@@ -145,12 +138,14 @@ const PANES = {
 };
 const PANE_KEY = 'bm-panes', RANGE_KEY = 'bm-range';
 let chart = null;
-let sessions = 0; // sessions shown, most recent last; 0 = everything stored (~6 months)
+// Sessions shown, most recent last: 21, 63 or 126 (1M, 3M, 6M). The job keeps
+// every broker summary it has fetched, so "everything stored" grows past six months.
+let sessions = 126;
 let shownSeries = [];
 
 // The chart shows the last `sessions` of the stock's series; every scale refits to it.
 function drawRange() {
-  if (chart) chart.setData(sessions ? shownSeries.slice(-sessions) : shownSeries);
+  if (chart) chart.setData(shownSeries.slice(-sessions));
 }
 function setRange(n) {
   sessions = n;
@@ -159,7 +154,7 @@ function setRange(n) {
 }
 try {
   const saved = Number(localStorage.getItem(RANGE_KEY));
-  if ([21, 63].includes(saved)) setRange(saved);
+  if ([21, 63, 126].includes(saved)) setRange(saved);
 } catch { /* no storage */ }
 document.querySelectorAll('#range button').forEach(b => b.addEventListener('click', () => {
   setRange(+b.dataset.sessions);
@@ -199,7 +194,7 @@ matchMedia('(max-width: 720px)').addEventListener('change', applyPanes);
 function renderFacts(r) {
   const facts = [
     ['Big money, 20 sessions', r ? pressureWord(r.lpm20z) : '—', r ? tone(r.lpm20z == null || Math.abs(r.lpm20z) < 1 ? null : r.lpm20z) : ''],
-    ['Foreign, 20 sessions', r?.flow20 != null ? rp(r.flow20).replace(/^([+−])/, '$1Rp ') : '—', r ? tone(r.flow20) : ''],
+    ['Foreign, 20 sessions', r?.flow20 != null ? rupiahFlow(r.flow20) : '—', r ? tone(r.flow20) : ''],
     ['Traded per day', r?.valueMed20 != null ? 'Rp ' + rpPlain(r.valueMed20) : '—', ''],
   ];
   $('stock-facts').replaceChildren(...facts.map(([k, v, cls]) => {

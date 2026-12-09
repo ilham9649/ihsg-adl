@@ -7,7 +7,8 @@
 // picked and the whole record as a folded table.
 // Every name and sector here comes from Yahoo, so all text is set as text.
 // ══════════════════════════════════════════════════════════════════
-import { getJson, setFreshness, setFreshnessError, debounce, longDate, sparkline } from './shared.js';
+import { getJson, setFreshness, setFreshnessError, debounce, sparkline } from './shared.js';
+import { dateText, pctOf, whole, times } from './format.js';
 import { dataTable } from './table.js';
 import { mount, METRICS } from './explorer.js';
 
@@ -18,12 +19,8 @@ const MIN_WORTH_COVER = 0.5;
 let companies = [];
 
 // ── Formatting ──
-const pct = (v, dp = 1) => v == null ? '—' : (v >= 0 ? '+' : '−') + Math.abs(v * 100).toFixed(dp) + '%';
 const share = (v, dp = 0) => v == null ? '—' : (v * 100).toFixed(dp) + '%';
-const rupiah = v => v == null ? '—' : Math.round(v).toLocaleString('en-US');
 const tone = v => v == null ? null : (v >= 0 ? 'td-positive' : 'td-negative');
-// A multiple: 9.4×, 1.14× for a book multiple, 1,240× once past meaning a decimal.
-const times = (v, dp = 1) => v == null ? '—' : (v >= 100 ? Math.round(v).toLocaleString('en-US') : v.toFixed(dp)) + '×';
 const yieldOf = (v, dp = 1) => v == null ? '—' : (v * 100).toFixed(dp) + '%';
 // "PT Semen Indonesia (Persero) Tbk" → "Semen Indonesia (Persero)", and
 // "Perusahaan Perseroan (Persero) PT Telekomunikasi Indonesia Tbk" →
@@ -35,8 +32,8 @@ const $ = id => document.getElementById(id);
 
 // ══════════════  THE INDEX  ══════════════
 function renderIndex(ix, history) {
-  $('hero-date').textContent = longDate(ix.date);
-  $('price-date').textContent = longDate(ix.date);
+  $('hero-date').textContent = dateText(ix.date);
+  $('price-date').textContent = dateText(ix.date);
   $('index-pe').textContent = times(ix.pe);
   $('index-pe-verdict').textContent = ix.pe != null ? `Rp${ix.pe.toFixed(1)} for each rupiah of a year's profit` : 'Its members lose more than they earn';
   $('index-close').textContent = ix.close?.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) ?? '—';
@@ -44,8 +41,8 @@ function renderIndex(ix, history) {
   // Absent on a reading written before dividends were read.
   $('index-dy').textContent = yieldOf(ix.dividendYield);
   $('index-since').textContent = history.length > 1
-    ? `${history.length} sessions from ${longDate(history[0][0])}`
-    : `Since ${longDate(ix.date)}`;
+    ? `${history.length} sessions from ${dateText(history[0][0])}`
+    : `Since ${dateText(ix.date)}`;
 
   $('index-pb').textContent = times(ix.pb, 2);
   if (ix.pb != null) $('index-pb-note').textContent = `Rp${ix.pb.toFixed(2)} for each rupiah of net assets`;
@@ -54,7 +51,7 @@ function renderIndex(ix, history) {
   worth.textContent = ix.worth != null ? ix.worth.toLocaleString('en-US') : '—';
   worth.className = 'tile-value ' + (ix.worthRatio >= 1 ? 'up' : 'down');
   if (ix.worth != null) {
-    $('index-worth-note').textContent = `${pct(ix.worthRatio - 1)} on the close, from the ${share(ix.coverage.worth)} of the index with a DCF value`;
+    $('index-worth-note').textContent = `${pctOf(ix.worthRatio - 1)} on the close, from the ${share(ix.coverage.worth)} of the index with a DCF value`;
   }
   $('index-below').textContent = share(ix.belowWorth);
   $('index-loss').textContent = share(ix.lossShare, 1);
@@ -158,7 +155,7 @@ function renderSectors(ix) {
       cell(times(s.pe), null, s.pe == null ? 'Its companies lose more than they earn' : null),
       cell(times(s.pb, 2)),
       cell(yieldOf(s.dividendYield), 'not-phone'),
-      cell(covered ? pct(s.worthRatio - 1, 0) : '—', covered ? tone(s.worthRatio - 1) : null, worthTitle),
+      cell(covered ? pctOf(s.worthRatio - 1, 0) : '—', covered ? tone(s.worthRatio - 1) : null, worthTitle),
       cell(share(s.coverage.worth), 'not-phone'),
     );
     return r;
@@ -198,7 +195,7 @@ function worthLine(d) {
   if (d.fairValue <= 0) return { value: 'no value', note: `On ${how}, it comes to less than it owes.` };
   const n = Math.round(Math.abs(d.gap) * 100);
   const vs = d.gap >= 1 ? `${(d.gap + 1).toFixed(1)} times its price` : `${n}% ${d.gap >= 0 ? 'above' : 'below'} its price`;
-  return { value: rupiah(d.fairValue), note: `${vs} · ${how}` };
+  return { value: whole(d.fairValue), note: `${vs} · ${how}` };
 }
 
 // The card for the company picked: its four figures, each against its sector.
@@ -208,7 +205,7 @@ function renderCard(d) {
   if (!d) { card.replaceChildren(el('p', 'cc-empty', 'Pick a company in the chart, or search for one above.')); return; }
   const head = el('div', 'cc-head');
   head.append(el('p', 'cc-code', d.ticker), el('h3', 'cc-name', shortName(d.name)));
-  const meta = el('p', 'cc-meta', [d.sector, d.weight != null ? `${d.weight.toFixed(2)}% of the IHSG` : 'not in the IHSG', `Rp${rupiah(d.price)}`].filter(Boolean).join(' · '));
+  const meta = el('p', 'cc-meta', [d.sector, d.weight != null ? `${d.weight.toFixed(2)}% of the IHSG` : 'not in the IHSG', `Rp${whole(d.price)}`].filter(Boolean).join(' · '));
   const figs = el('dl', 'cc-figs');
   const worth = worthLine(d);
   const lines = [
@@ -229,7 +226,7 @@ function renderCard(d) {
   if (isCheck(d)) flags.push('A DCF value over three times the price is usually a data problem, an unadjusted share split or a one-off, before it is a bargain.');
   if (d.pe > 0 && d.pe < 4) flags.push('A P/E this low often comes from a one-off gain. Check the accounts.');
   if (d.dy > 0.15) flags.push('A yield this high is often a one-off: a special dividend, or two payments landing in one year. Check the dividend history.');
-  card.replaceChildren(head, meta, figs, ...flags.map(f => el('p', 'cc-flag', f)), el('p', 'cc-asof', d.asOf ? `Accounts to ${longDate(d.asOf)}` : ''));
+  card.replaceChildren(head, meta, figs, ...flags.map(f => el('p', 'cc-flag', f)), el('p', 'cc-asof', d.asOf ? `Accounts to ${dateText(d.asOf)}` : ''));
 }
 
 // One line above the chart for the dot under the pointer (or the one picked).
@@ -241,7 +238,7 @@ function renderReadout(d) {
     pe: () => (d.eps < 0 ? 'losing money' : `P/E ${times(d.pe)}${d.med?.pe ? `, sector ${times(d.med.pe)}` : ''}`),
     pb: () => `P/BV ${times(d.pb, 2)}${d.med?.pb ? `, sector ${times(d.med.pb, 2)}` : ''}`,
     dy: () => (d.dy === 0 ? 'pays nothing' : `yield ${yieldOf(d.dy)}${d.med?.dy ? `, sector ${yieldOf(d.med.dy)}` : ''}`),
-    worth: () => (d.fairValue == null ? 'no DCF value' : d.fairValue <= 0 ? 'no value on its DCF' : `DCF Rp${rupiah(d.fairValue)} against Rp${rupiah(d.price)}`),
+    worth: () => (d.fairValue == null ? 'no DCF value' : d.fairValue <= 0 ? 'no value on its DCF' : `DCF Rp${whole(d.fairValue)} against Rp${whole(d.price)}`),
   }[metric]();
   const b = document.createElement('b');
   b.textContent = d.ticker;
@@ -262,7 +259,7 @@ const COLS = [
   { key: 'name', head: 'Company', desc: 'Registered name', get: d => shortName(d.name), title: d => d.name || '', num: false, wide: true, phone: false },
   { key: 'sector', head: 'Sector', desc: 'Yahoo Finance sector', get: d => d.sector || '—', num: false, phone: false },
   { key: 'weight', head: 'In IHSG', desc: 'Share of the IHSG at the close; blank if it is not in the index', get: d => d.weight == null ? '—' : d.weight.toFixed(2) + '%', phone: false },
-  { key: 'price', head: 'Price', desc: 'Latest close, rupiah', get: d => rupiah(d.price) },
+  { key: 'price', head: 'Price', desc: 'Latest close, rupiah', get: d => whole(d.price) },
   // A loss has no P/E (pe is null), so it sorts with the blanks, last either way.
   { key: 'pe', head: 'P/E', desc: 'Price over a year\'s earnings per share', get: d => d.eps < 0 ? 'loss' : times(d.pe),
     cls: d => (d.eps < 0 ? 'td-faint' : null), title: d => versus(d.pe, d.med?.pe, 'pe') || '' },
@@ -272,7 +269,7 @@ const COLS = [
     title: d => versus(d.dy, d.med?.dy, 'yield') || '', phone: false },
   { key: 'fairValue', head: 'DCF', desc: 'Discounted cash flow value per share, rupiah', get: d => d.fairValue == null ? '—' : worthLine(d).value,
     cls: d => (d.fairValue != null && d.fairValue <= 0 ? 'td-faint' : null), title: d => worthLine(d).note, phone: false },
-  { key: 'upside', head: 'vs price', desc: 'How far the DCF value sits above (+) or below (−) the price', get: d => isCheck(d) ? 'check' : d.fairValue != null && d.fairValue <= 0 ? '—' : pct(d.gap),
+  { key: 'upside', head: 'vs price', desc: 'How far the DCF value sits above (+) or below (−) the price', get: d => isCheck(d) ? 'check' : d.fairValue != null && d.fairValue <= 0 ? '—' : pctOf(d.gap),
     cls: d => (isCheck(d) ? 'td-faint' : tone(d.gap)), title: d => worthLine(d).note, sortValue: d => (isCheck(d) ? null : d.gap) },
 ];
 
@@ -389,7 +386,7 @@ async function load() {
     indexFigures = ix ? { pe: ix.pe, pb: ix.pb, dividendYield: ix.dividendYield } : null;
     if (ix) renderIndex(ix, payload.indexHistory || []);
     else {
-      $('price-date').textContent = payload.updatedAt ? longDate(payload.updatedAt.slice(0, 10)) : '—';
+      $('price-date').textContent = payload.updatedAt ? dateText(payload.updatedAt.slice(0, 10)) : '—';
       showEmpty('The index figures arrive with the next nightly valuation run.');
       $('sector-table').closest('.figure').hidden = true;
     }
