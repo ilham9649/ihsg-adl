@@ -1,0 +1,41 @@
+name: Tests
+
+# Every pull request, and every deploy (deploy.yml calls this first: a failing
+# test stops both the Lambda and the site from going out).
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Unit tests and site build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22  # the Lambda's runtime and the site's build
+          cache: npm
+          cache-dependency-path: |
+            backend/package-lock.json
+            web/package-lock.json
+
+      - name: Backend tests
+        run: |
+          cd backend
+          npm ci
+          npm test
+
+      - name: Frontend tests and build
+        # The build ends with scripts/check-csp.mjs, which fails on an inline script.
+        run: |
+          cd web
+          npm ci
+          npm test
+          npm run build

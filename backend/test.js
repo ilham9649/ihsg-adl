@@ -1677,3 +1677,67 @@ describe('parseFundamentals — the currency a company files in now', () => {
     deepStrictEqual(parseFundamentals(null), {});
   });
 });
+
+// ── Shared helpers (lib/dates.js, lib/stats.js, lib/batch.js) ──
+// The pages import these too (isoWeek, mean, ema), so a change here moves both sides.
+import { addDays, daysBetween, isIsoDate, monthBefore, monthsSpanned as spanMonths, isoWeek, wibDateString as jakartaDay } from './lib/dates.js';
+import { mean, sd, median as middle, percentile as pctile, ema } from './lib/stats.js';
+import { forEachBatch } from './lib/batch.js';
+
+describe('dates — calendar days in UTC', () => {
+  test('adding and counting days crosses months, years and leap days', () => {
+    strictEqual(addDays('2026-02-27', 2), '2026-03-01');
+    strictEqual(addDays('2024-02-28', 1), '2024-02-29');
+    strictEqual(addDays('2026-01-01', -1), '2025-12-31');
+    strictEqual(daysBetween('2026-10-20', '2026-11-19'), 30);
+    strictEqual(daysBetween('2026-11-19', '2026-10-20'), -30);
+  });
+  test('a real date only', () => {
+    ok(isIsoDate('2024-02-29'));
+    ok(!isIsoDate('2026-02-29'));
+    ok(!isIsoDate('2026-13-01'));
+    ok(!isIsoDate('2026-1-01'));
+    ok(!isIsoDate(null));
+  });
+  test('months', () => {
+    strictEqual(monthBefore('2026-01'), '2025-12');
+    strictEqual(monthBefore('2026-11'), '2026-10');
+    deepStrictEqual(spanMonths('2025-11-30', '2026-02-01'), ['2025-11', '2025-12', '2026-01', '2026-02']);
+  });
+  test('ISO weeks: the week that holds the Thursday names the year', () => {
+    strictEqual(isoWeek('2026-01-01'), '2026-01'); // a Thursday
+    strictEqual(isoWeek('2027-01-01'), '2026-53'); // a Friday: still 2026's last week
+    strictEqual(isoWeek('2024-12-30'), '2025-01'); // a Monday: already 2025's first
+    strictEqual(isoWeek('2026-11-09'), isoWeek('2026-11-13')); // Monday and Friday share a week
+  });
+  test('the Jakarta day rolls over at 17:00 UTC', () => {
+    strictEqual(jakartaDay(new Date('2026-11-12T16:59:00Z')), '2026-11-12');
+    strictEqual(jakartaDay(new Date('2026-11-12T17:00:00Z')), '2026-11-13');
+  });
+});
+
+describe('stats', () => {
+  test('mean, sample sd, median', () => {
+    strictEqual(mean([1, 2, 3, 4]), 2.5);
+    ok(Math.abs(sd([2, 4, 4, 4, 5, 5, 7, 9]) - 2.138) < 1e-3);
+    strictEqual(middle([3, 1, 2]), 2);
+    strictEqual(middle([4, 1, 3, 2]), 2.5);
+    strictEqual(middle([]), null);
+  });
+  test("percentile is numpy's linear method (LPM depends on it)", () => {
+    strictEqual(pctile([1, 2, 3, 4], 75), 3.25);
+    strictEqual(pctile([10], 75), 10);
+    ok(Number.isNaN(pctile([], 50)));
+  });
+  test('ema seeds with the first value and restarts after a gap', () => {
+    deepStrictEqual(ema([2, 4, null, 6, 8], 3), [2, 3, null, 6, 7]);
+  });
+});
+
+describe('batch', () => {
+  test('batches in order, pausing only between them', async () => {
+    const seen = [];
+    await forEachBatch([1, 2, 3, 4, 5], { size: 2 }, (batch, offset) => { seen.push([offset, batch]); });
+    deepStrictEqual(seen, [[0, [1, 2]], [2, [3, 4]], [4, [5]]]);
+  });
+});
