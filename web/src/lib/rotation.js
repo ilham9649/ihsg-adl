@@ -17,19 +17,14 @@
 // each smoothed with a 3-week EMA: raw week-on-week momentum zigzags a small
 // sector across the whole chart, which reads as rotation when it is noise.
 // ──────────────────────────────────────────────
+import { isoWeek } from '../../../backend/lib/dates.js';
+import { ema } from '../../../backend/lib/stats.js';
+import { svgEl } from './shared.js';
 
 const RATIO_WEEKS = 10;
 const SMOOTH_WEEKS = 3;
 export const TAIL_WEEKS = 6;
 const MIN_WEIGHT_BP = 20; // a sector under 0.2% of the index is too thin to read
-
-function isoWeek(ds) {
-  const dt = new Date(ds + 'T00:00:00Z');
-  const day = (dt.getUTCDay() + 6) % 7;
-  const th = new Date(dt); th.setUTCDate(dt.getUTCDate() - day + 3);
-  const y = th.getUTCFullYear();
-  return y + '-' + String(Math.floor((th - Date.UTC(y, 0, 1)) / (7 * 864e5)) + 1).padStart(2, '0');
-}
 
 /**
  * days: movers sessions, oldest first, each { date, close, change, estimate, sectors }.
@@ -81,26 +76,9 @@ export function computeRotation(days) {
   return out.sort((a, b) => b.weightBp - a.weightBp);
 }
 
-// EMA over a series with leading nulls; a null mid-series restarts it.
-function ema(values, span) {
-  const a = 2 / (span + 1);
-  let prev = null;
-  return values.map(v => {
-    if (v == null) { prev = null; return null; }
-    prev = prev == null ? v : a * v + (1 - a) * prev;
-    return prev;
-  });
-}
-
 export const quadrant = (ratio, mom) =>
   ratio >= 100 ? (mom >= 100 ? 'Leading' : 'Weakening') : (mom >= 100 ? 'Improving' : 'Lagging');
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
-const svgEl = (name, attrs) => {
-  const n = document.createElementNS(SVG_NS, name);
-  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
-  return n;
-};
 // One distinct colour per sector, in alphabetical order of Yahoo's eleven
 // sector names, so a sector keeps its colour from session to session. No red
 // or green: on this site those mean down and up, and a sector is neither.

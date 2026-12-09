@@ -8,24 +8,16 @@
 // the network.
 //
 // Weekly bucketing uses the SAME ISO-week convention as the frontend's weekly
-// Stochastic/Shinohara panels (frontend/app.js: isoWeek/weeklyBars): a week's
+// Stochastic/Shinohara panels (isoWeek in lib/dates.js, shared with the pages): a week's
 // close is whatever the latest available daily close is, including a
 // still-forming current week — not just fully "completed" weeks. Matching
 // that convention (rather than adding a stricter one here) keeps "200 weeks"
 // meaning the same thing everywhere in this codebase.
 
 import { isStaleComparison } from './yahoo.js';
+import { isoWeek } from '../lib/dates.js';
 
 const MA_WEEKS = 200;
-
-function isoWeek(dateStr) {
-  const dt = new Date(dateStr + 'T00:00:00Z');
-  const day = (dt.getUTCDay() + 6) % 7;
-  const th = new Date(dt); th.setUTCDate(dt.getUTCDate() - day + 3);
-  const y = th.getUTCFullYear();
-  const w = Math.floor((th - new Date(Date.UTC(y, 0, 1))) / (7 * 86400000)) + 1;
-  return y + '-' + String(w).padStart(2, '0');
-}
 
 /**
  * Weekly closes from ascending daily bars (fetchChart's output is already

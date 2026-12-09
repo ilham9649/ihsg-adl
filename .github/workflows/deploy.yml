@@ -10,9 +10,13 @@ permissions:
   id-token: write
 
 jobs:
+  test:
+    uses: ./.github/workflows/tests.yml
+
   deploy-frontend:
     name: Deploy Frontend to S3
     runs-on: ubuntu-latest
+    needs: test
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -70,7 +74,7 @@ jobs:
   deploy-backend:
     name: Deploy Backend Lambda
     runs-on: ubuntu-latest
-    needs: []
+    needs: test
     steps:
       - name: Checkout
         uses: actions/checkout@v4

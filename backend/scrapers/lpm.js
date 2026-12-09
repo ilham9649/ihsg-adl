@@ -19,7 +19,7 @@
 // the shape of a stock's line, only its height, so signals can use k = 1.
 //
 // ⚠️ INPUTS MUST BE GROSS, PER BROKER, WITH TRADE COUNTS. A net broker summary
-// (one side per broker, e.g. GoAPI's, see foreign.js) cannot produce LPM: the
+// (one side per broker, e.g. GoAPI's) cannot produce LPM: the
 // qualification test needs each broker's buy lots/trades and sell lots/trades
 // separately. Stockbit's `/marketdetectors/{code}` with TRANSACTION_TYPE_GROSS,
 // MARKET_BOARD_REGULER is the source the formula was verified against.
@@ -37,14 +37,9 @@
 export const WINDOW = 200;
 export const PERCENTILE = 75;
 
-/** Linear-interpolated percentile (numpy's default), p in 0..100. */
-export function percentile(values, p) {
-  if (!values.length) return NaN;
-  const s = [...values].sort((a, b) => a - b);
-  const pos = (s.length - 1) * p / 100;
-  const lo = Math.floor(pos), hi = Math.ceil(pos);
-  return s[lo] + (s[hi] - s[lo]) * (pos - lo);
-}
+// numpy's linear percentile, the one the 186-stock check was made with.
+export { percentile } from '../lib/stats.js';
+import { percentile } from '../lib/stats.js';
 
 /**
  * Lots per trade for each window day, un-adjusting corporate actions: a window

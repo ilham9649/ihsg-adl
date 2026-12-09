@@ -22,6 +22,8 @@
 // not forecast.
 
 import { lpmSeries } from './lpm.js';
+import { mean, sd } from '../lib/stats.js';
+import { daysBetween } from '../lib/dates.js';
 
 export const Z_WINDOW = 250;     // sessions of a stock's own history a z-score uses, at most
 export const MIN_Z_HISTORY = 60; // fewer than this and no z-score is given
@@ -43,8 +45,6 @@ export function intensity(lots, trades) {
   return trades > 0 && lots > 0 ? (lots * 100) / trades ** 4 : null;
 }
 
-const mean = a => a.reduce((s, x) => s + x, 0) / a.length;
-const sd = a => { const m = mean(a); return Math.sqrt(a.reduce((s, x) => s + (x - m) ** 2, 0) / (a.length - 1)); };
 
 /** z-score of the last value against up to Z_WINDOW of its own past (incl. itself). */
 export function lastZ(values) {
@@ -168,7 +168,7 @@ export function foreignSpan(days, from, to, topN = FOREIGN_TOP) {
     total += n;
     if (!n) continue;
     const s = start.get(code), e = end.get(code);
-    const live = s && (Date.parse(first) - Date.parse(s[0])) / 864e5 <= FOREIGN_LIVE_DAYS;
+    const live = s && daysBetween(s[0], first) <= FOREIGN_LIVE_DAYS;
     rows.push([code, n * 1e6, live && s[1] > 0 && e > 0 ? +(e / s[1] - 1).toFixed(4) : null]);
   }
   return {

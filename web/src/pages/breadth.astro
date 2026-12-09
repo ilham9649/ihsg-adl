@@ -62,10 +62,10 @@ const TILES = [
     <Figure no="Fig. I" title="The breadth line" chart="adline"
       dek="The share of stocks that closed higher, one vote each — a bank worth billions and a micro-cap count the same. Above 50%, more rose than fell.">
       <Fragment slot="legend">
-        <label class="legend-chip" style="--sw:#2f6b4f"><input type="checkbox" data-key="pctAdvancingMA" checked><span class="sw"></span><span>20-day</span></label>
-        <label class="legend-chip" style="--sw:#a67a26"><input type="checkbox" data-key="pctAdvancingMA100" checked><span class="sw"></span><span>100-day</span></label>
-        <label class="legend-chip" style="--sw:#3f5170"><input type="checkbox" data-key="pctAdvancingMA200" checked><span class="sw"></span><span>200-day</span></label>
-        <label class="legend-chip" style="--sw:#8a8275"><input type="checkbox" data-key="daily" checked><span class="sw"></span><span>Daily</span></label>
+        <label class="legend-chip" style="--sw: var(--up)"><input type="checkbox" data-key="pctAdvancingMA" checked><span class="sw"></span><span>20-day</span></label>
+        <label class="legend-chip" style="--sw: var(--gold-line)"><input type="checkbox" data-key="pctAdvancingMA100" checked><span class="sw"></span><span>100-day</span></label>
+        <label class="legend-chip" style="--sw: var(--slate)"><input type="checkbox" data-key="pctAdvancingMA200" checked><span class="sw"></span><span>200-day</span></label>
+        <label class="legend-chip" style="--sw: var(--ink-faint)"><input type="checkbox" data-key="daily" checked><span class="sw"></span><span>Daily</span></label>
       </Fragment>
       <Fragment slot="how">
         <p>Single sessions are noisy, so the faint dots are the raw daily readings and the lines are their 20, 100 and
@@ -76,7 +76,7 @@ const TILES = [
 
     <Figure no="Fig. II" title="The Zweig Breadth Thrust" chart="zbt">
       <Fragment slot="legend">
-        <span class="legend-key"><span class="sw" style="background:#2f6b4f"></span>10-day EMA</span>
+        <span class="legend-key"><span class="sw" style="--sw: var(--up)"></span>10-day EMA</span>
         <span class="legend-key"><span class="tri">▲</span>Jakarta trigger (56%)</span>
       </Fragment>
       <Fragment slot="dek">Was a bottom bought by the <em>whole</em> market? A climb from 40% to 56% (Jakarta rule) or 61.5%
@@ -96,8 +96,8 @@ const TILES = [
       <Figure no="Fig. III" title="Momentum — Stochastic" chart="stoch" size="short"
         dek="Where this week's close sits in the last fifteen weeks' range. Below 20 oversold, above 80 overbought.">
         <Fragment slot="legend">
-          <span class="legend-key"><span class="sw" style="background:#1a1714"></span>%K</span>
-          <span class="legend-key"><span class="sw" style="background:#3f5170"></span>%D</span>
+          <span class="legend-key"><span class="sw" style="--sw: var(--ink)"></span>%K</span>
+          <span class="legend-key"><span class="sw" style="--sw: var(--slate)"></span>%D</span>
         </Fragment>
         <Fragment slot="how">
           <p>100% means the week finished at the top of its fifteen-week range, 0% at the bottom. %K is the raw

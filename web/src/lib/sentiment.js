@@ -1,17 +1,18 @@
 // ──────────────────────────────────────────────
 // Sentiment — the daily LLM reading of the headlines.
 // ──────────────────────────────────────────────
-import { BreadthChart } from './breadth-chart.js';
-import { getJson, setFreshness, setFreshnessError, ageInDays, longDate } from './shared.js';
+import { SeriesChart } from './charts.js';
+import { getJson, setFreshness, setFreshnessError, ageInDays } from './shared.js';
+import { UP, DOWN, alpha } from './palette.js';
+import { dateText, signed as signedNumber } from './format.js';
 
-const UP = '#2f6b4f', DOWN = '#b0392c';
-const ZONE_UP = 'rgba(47,107,79,0.08)', ZONE_DOWN = 'rgba(176,57,44,0.07)';
+const ZONE_UP = alpha(UP, 0.08), ZONE_DOWN = alpha(DOWN, 0.07);
 // The job runs nightly, so anything older than this has stopped, not paused
 // for a weekend or a holiday.
 const STALE_DAYS = 3;
 const SCORE_MA_WINDOW = 7;
 
-const signed = v => v == null ? '—' : (v >= 0 ? '+' : '−') + Math.abs(Math.round(v));
+const signed = v => signedNumber(v, 0);
 
 // The score's method changed in December 2026: 'tape' readings scored the mood of
 // the headlines (mostly the day's own move); 'beyond-tape' readings score what
@@ -66,7 +67,7 @@ function renderLede(rows) {
 
   document.getElementById('reading-count').textContent = rows.length;
   document.getElementById('hero-kicker').textContent = stale ? 'Last reading on file' : 'Latest reading';
-  document.getElementById('hero-date').textContent = longDate(latest.date, { weekday: 'short' });
+  document.getElementById('hero-date').textContent = dateText(latest.date, { weekday: 'short' });
   const score = document.getElementById('sentiment-score');
   score.textContent = signed(latest.score);
   score.style.color = up ? UP : DOWN;
@@ -84,17 +85,15 @@ function renderLede(rows) {
   if (stale) {
     const b = document.createElement('b');
     b.textContent = `Not updated for ${age} days.`;
-    notice.replaceChildren(b, ` The latest reading is from ${longDate(latest.date)}; the nightly job has stopped filing since. The figures below are the last ones on record.`);
+    notice.replaceChildren(b, ` The latest reading is from ${dateText(latest.date)}; the nightly job has stopped filing since. The figures below are the last ones on record.`);
   }
 }
 
 let chart = null;
 function renderChart(rows) {
-  const canvas = document.getElementById('sentiment-chart');
   if (!chart) {
-    chart = new BreadthChart(canvas, document.getElementById('sentiment-tip'), {
-      panel: 'series', field: 'scoreMA', rawField: 'score', legend: false,
-      label: 'SENTIMENT', tipLabel: `${SCORE_MA_WINDOW}-day avg`,
+    chart = new SeriesChart(document.getElementById('sentiment-chart'), document.getElementById('sentiment-tip'), {
+      field: 'scoreMA', rawField: 'score', tipLabel: `${SCORE_MA_WINDOW}-day avg`,
       ref: 0, yMin: -100, yMax: 100, tipAd: false,
       zones: [
         { from: 0, to: Infinity, fill: ZONE_UP },

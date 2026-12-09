@@ -19,15 +19,10 @@
 // company keeps one <circle> for the page's life, so a metric switch is a
 // transition rather than a redraw. Names come from Yahoo: text only.
 // ══════════════════════════════════════════════════════════════════
+import { svgEl } from './shared.js';
+import { times } from './format.js';
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
 const HIT = 24;          // px: the pointer only has to be nearest, within this
-const svgEl = (name, attrs = {}) => {
-  const n = document.createElementNS(SVG_NS, name);
-  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
-  return n;
-};
-const times = (v, dp = 1) => v == null ? '—' : (v >= 100 ? Math.round(v).toLocaleString('en-US') : v.toFixed(dp)) + '×';
 const pctOf = (v, dp = 1) => v == null ? '—' : (v * 100).toFixed(dp) + '%';
 const multiple = v => v + '×';
 const percent = v => +(v * 100).toFixed(2) + '%';

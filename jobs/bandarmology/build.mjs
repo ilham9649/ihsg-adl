@@ -15,6 +15,7 @@
 import { readFileSync, readdirSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildStock, foreignMonths } from '../../backend/scrapers/bandarmology.js';
+import { daysBetween } from '../../backend/lib/dates.js';
 
 const CACHE = process.env.BANDARMOLOGY_CACHE || '/root/bandarmology-cache';
 const outIdx = process.argv.indexOf('--out');
@@ -51,7 +52,7 @@ for (const code of codes) {
   // A stock whose first trade comes well after the history starts was listed
   // inside it: its listing day must stay out of the LPM window.
   const histStart = Object.keys(hist).sort()[0];
-  const listed = (Date.parse(days[0].date) - Date.parse(histStart)) / 864e5 > LISTED_GAP_DAYS;
+  const listed = daysBetween(histStart, days[0].date) > LISTED_GAP_DAYS;
   const built = buildStock({ code, days, summaries, actions, listed });
   if (!built) continue;
   rows.push(built.row);

@@ -96,11 +96,16 @@ export const HSC_SCHEDULE = [
   },
 ];
 
-/** The HSC codes excluded from the IHSG on `date` (YYYY-MM-DD) — empty before the first review. */
-export function hscExcludedOn(date, schedule = HSC_SCHEDULE) {
+/** The HSC list in force on `date` (YYYY-MM-DD): { from, tickers }, or null before the first review. */
+export function hscEntryOn(date, schedule = HSC_SCHEDULE) {
   let current = null;
   for (const entry of schedule) if (entry.from <= date) current = entry;
-  return new Set(current ? current.tickers : []);
+  return current;
+}
+
+/** The HSC codes excluded from the IHSG on `date` (YYYY-MM-DD) — empty before the first review. */
+export function hscExcludedOn(date, schedule = HSC_SCHEDULE) {
+  return new Set(hscEntryOn(date, schedule)?.tickers || []);
 }
 
 // ── Free-float corrections ──

@@ -52,7 +52,7 @@ import Base from '../layouts/Base.astro';
           <div class="segmented bm-range" id="range" role="group" aria-label="Time range">
             <button type="button" data-sessions="21" aria-pressed="false" title="Last 21 sessions">1M</button>
             <button type="button" data-sessions="63" aria-pressed="false" title="Last 63 sessions">3M</button>
-            <button type="button" data-sessions="0" aria-pressed="true" title="All stored sessions, about six months">6M</button>
+            <button type="button" data-sessions="126" aria-pressed="true" title="Last 126 sessions">6M</button>
           </div>
           <div class="bm-toggles" id="pane-toggles" role="group" aria-label="Readings under the price">
             <label class="legend-chip" style="--sw: var(--gold)"><input type="checkbox" data-pane="lpm" checked><span class="sw"></span><span>Big-money pressure</span></label>
@@ -62,7 +62,7 @@ import Base from '../layouts/Base.astro';
             <label class="legend-chip" style="--sw: var(--slate)"><input type="checkbox" data-pane="int"><span class="sw"></span><span>Order concentration</span></label>
           </div>
         </div>
-        <div class="chart"><canvas id="bm-chart" role="img" aria-label="Daily price candles with the chosen broker-flow readings underneath, on one date axis"></canvas><div class="bc-tip" id="bm-tip"></div></div>
+        <div class="chart"><div class="chart-host" id="bm-chart" role="img" aria-label="Daily price candles with the chosen broker-flow readings underneath, on one date axis"></div><div class="bc-tip" id="bm-tip"></div></div>
         <dl class="bm-key" id="pane-key"></dl>
       </figure>
     </section>

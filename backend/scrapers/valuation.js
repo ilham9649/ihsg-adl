@@ -16,6 +16,8 @@
 // NOTE: Yahoo's authenticated quoteSummary endpoint now returns 401. The
 // fundamentals-timeseries endpoint used here needs no crumb or cookie.
 
+import { median as middle } from '../lib/stats.js';
+import { forEachBatch, sleep } from '../lib/batch.js';
 import { fetchChart } from './yahoo.js';
 
 const YAHOO_BASE = 'https://query1.finance.yahoo.com';
@@ -135,7 +137,7 @@ export async function fetchShareCounts(ticker) {
  */
 export async function fetchProfile(ticker) {
   for (let attempt = 0; attempt < 2; attempt++) {
-    if (attempt) await new Promise(r => setTimeout(r, 800));
+    if (attempt) await sleep(800);
     try {
       const data = await getJSON(
         `${YAHOO_BASE}/v1/finance/search?q=${encodeURIComponent(ticker)}&quotesCount=1&newsCount=0`
@@ -193,10 +195,7 @@ export function mostRecent(...series) {
  * reports the median is the robust estimate of what the business normally earns.
  */
 export function median(series) {
-  if (!series?.length) return null;
-  const sorted = series.map(s => s.value).sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  return middle(series?.map(s => s.value));
 }
 
 /**
@@ -401,12 +400,6 @@ export function perShareBasics(f) {
     asOf: ttmIncome ? ttmIncome.date : (mostRecent(f.annualNetIncome)?.date || equityPoint?.date || null),
   };
 }
-
-const middle = values => {
-  const v = values.slice().sort((a, b) => a - b);
-  const mid = Math.floor(v.length / 2);
-  return v.length % 2 ? v[mid] : (v[mid - 1] + v[mid]) / 2;
-};
 
 /**
  * Median P/E and P/BV per sector, over the companies where each is meaningful
@@ -677,17 +670,13 @@ export async function buildValuations(tickers, { batchSize = 6, batchDelay = 150
   const multiples = [];
   let failed = 0;
 
-  for (let i = 0; i < tickers.length; i += batchSize) {
-    const batch = tickers.slice(i, i + batchSize);
+  await forEachBatch(tickers, { size: batchSize, delayMs: batchDelay }, async batch => {
     const results = await Promise.all(batch.map(t => valuateTicker(t, { sectors, multiples }).catch(() => null)));
     for (const row of results) {
       if (row) rows.push(row);
       else failed++;
     }
-    if (i + batchSize < tickers.length) {
-      await new Promise(r => setTimeout(r, batchDelay));
-    }
-  }
+  });
 
   rows.sort((a, b) => b.upside - a.upside);
   const sectorMedians = sectorMultiples(multiples);

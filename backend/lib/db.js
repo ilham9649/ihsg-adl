@@ -3,116 +3,107 @@
 // ──────────────────────────────────────────────
 // Table: ihsg-adl (or TABLE_NAME env var)
 // Partition Key: date (S) - required for idempotent writes
+//
+// Reads and writes go through the AWS SDK's DocumentClient (@aws-sdk/lib-dynamodb),
+// so items are plain objects: no { S: … } / { N: … } wrapping by hand. Item
+// shapes are unchanged: a whole collection stored in one item is still a JSON
+// string in one attribute (`rows`, `days`, …), read and written whole.
 // ──────────────────────────────────────────────
 
-import { DynamoDBClient, ScanCommand, GetItemCommand, PutItemCommand, BatchWriteItemCommand, DeleteItemCommand } from '@aws-sdk/client-dynamodb';
+import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import {
+  DynamoDBDocumentClient, GetCommand, PutCommand, DeleteCommand, BatchWriteCommand, paginateScan,
+} from '@aws-sdk/lib-dynamodb';
+import { monthBefore } from './dates.js';
+import { sleep } from './batch.js';
 
-const client = new DynamoDBClient({});
+const client = DynamoDBDocumentClient.from(new DynamoDBClient({}), {
+  // An optional field left undefined is simply not written.
+  marshallOptions: { removeUndefinedValues: true },
+});
 
 const TABLE_NAME = process.env.TABLE_NAME || 'ihsg-adl';
+const now = () => new Date().toISOString();
+
+// ── The few operations everything below is built from ──
+
+const getItem = async key => (await client.send(new GetCommand({ TableName: TABLE_NAME, Key: { date: key } }))).Item || null;
+
+const putItem = item => client.send(new PutCommand({ TableName: TABLE_NAME, Item: item }));
+
+/** Every item a scan finds, across all its pages. */
+async function scanAll(params = {}) {
+  const items = [];
+  for await (const page of paginateScan({ client }, { TableName: TABLE_NAME, ...params })) items.push(...(page.Items || []));
+  return items;
+}
+
+/** Every item whose key starts with `prefix` (`sent#`, `ma200w#`, `ff#`). Reads the whole table: a scan. */
+const scanPrefix = prefix => scanAll({
+  FilterExpression: 'begins_with(#d, :p)',
+  ExpressionAttributeNames: { '#d': 'date' },
+  ExpressionAttributeValues: { ':p': prefix },
+});
+
+/**
+ * BatchWriteItem for any number of requests: 25 at a time, and the writes
+ * DynamoDB hands back under load (UnprocessedItems) are retried with a growing
+ * pause. Throws if some still aren't written, so a refresh never reports
+ * success over missing rows.
+ */
+async function batchWrite(requests, what = 'items') {
+  for (let i = 0; i < requests.length; i += 25) {
+    let pending = requests.slice(i, i + 25);
+    for (let attempt = 0; pending.length; attempt++) {
+      if (attempt > 5) throw new Error(`${what}: ${pending.length} writes still unprocessed after retries`);
+      if (attempt) await sleep(200 * 2 ** attempt);
+      const result = await client.send(new BatchWriteCommand({ RequestItems: { [TABLE_NAME]: pending } }));
+      pending = result.UnprocessedItems?.[TABLE_NAME] || [];
+    }
+  }
+}
+
+/** A JSON attribute read back, or `fallback` when the item or field is missing. */
+const parsed = (item, field, fallback) => (typeof item?.[field] === 'string' ? JSON.parse(item[field]) : fallback);
+
+const isNumber = v => typeof v === 'number' && !Number.isNaN(v);
+
+// ── The daily breadth series ──
+
+const DAILY_FIELDS = ['date', 'advances', 'declines', 'unchanged', 'spread', 'ratio', 'adLine', 'mcClellan', 'pctAdvancing', 'ihsg', 'ihsgOpen', 'ihsgHigh', 'ihsgLow', 'ihsgVolume'];
 
 export async function getAllData() {
-  const items = [];
-  let lastEvaluatedKey = undefined;
-
-  do {
-    const result = await client.send(new ScanCommand({
-      TableName: TABLE_NAME,
-      ProjectionExpression: '#d, advances, declines, unchanged, spread, #r, adLine, mcClellan, pctAdvancing, ihsg, ihsgOpen, ihsgHigh, ihsgLow, ihsgVolume',
-      ExpressionAttributeNames: { '#d': 'date', '#r': 'ratio' },
-      // Only daily breadth rows. Skips the refresh lock and the valuation row,
-      // neither of which carries the daily fields this parser reads.
-      FilterExpression: 'attribute_exists(advances)',
-      ExclusiveStartKey: lastEvaluatedKey,
-    }));
-
-    items.push(...(result.Items || []));
-    lastEvaluatedKey = result.LastEvaluatedKey;
-  } while (lastEvaluatedKey);
-
-  const num = (item, key) => (item[key]?.N != null ? parseFloat(item[key].N) : null);
-
+  const items = await scanAll({
+    ProjectionExpression: DAILY_FIELDS.map((f, i) => `#f${i}`).join(', '),
+    ExpressionAttributeNames: Object.fromEntries(DAILY_FIELDS.map((f, i) => [`#f${i}`, f])),
+    // Only daily breadth rows. Skips the locks and every whole-collection item,
+    // none of which carries the daily fields this parser reads.
+    FilterExpression: 'attribute_exists(advances)',
+  });
   return items
-    .map(item => ({
-      date: item.date.S,
-      advances: parseInt(item.advances.N, 10),
-      declines: parseInt(item.declines.N, 10),
-      unchanged: parseInt(item.unchanged.N, 10),
-      spread: parseInt(item.spread.N, 10),
-      ratio: parseFloat(item.ratio.N),
-      adLine: num(item, 'adLine'),
-      mcClellan: parseFloat(item.mcClellan.N),
-      pctAdvancing: num(item, 'pctAdvancing'),
-      ihsg: num(item, 'ihsg'),
-      ihsgOpen: num(item, 'ihsgOpen'),
-      ihsgHigh: num(item, 'ihsgHigh'),
-      ihsgLow: num(item, 'ihsgLow'),
-      ihsgVolume: num(item, 'ihsgVolume'),
-    }))
-    .filter(item => !isNaN(item.advances)) // Filter out any malformed items
+    .map(item => Object.fromEntries(DAILY_FIELDS.map(f => [f, item[f] ?? null])))
+    .filter(item => isNumber(item.advances)) // Filter out any malformed items
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 
-// Build a DynamoDB Item from a daily record. Index OHLC fields are optional —
-// only written when present (older rows / partial coverage).
-function buildItem(r) {
-  const item = {
-    date: { S: r.date },
-    advances: { N: String(r.advances) },
-    declines: { N: String(r.declines) },
-    unchanged: { N: String(r.unchanged) },
-    spread: { N: String(r.spread) },
-    ratio: { N: String(r.ratio) },
-    adLine: { N: String(r.adLine) },
-    mcClellan: { N: String(r.mcClellan) },
-  };
-  if (typeof r.pctAdvancing === 'number' && !isNaN(r.pctAdvancing)) {
-    item.pctAdvancing = { N: String(r.pctAdvancing) };
-  }
-  for (const k of ['ihsg', 'ihsgOpen', 'ihsgHigh', 'ihsgLow', 'ihsgVolume']) {
-    if (typeof r[k] === 'number' && !isNaN(r[k])) item[k] = { N: String(r[k]) };
+// A daily record as stored. The index OHLC fields and pctAdvancing are
+// optional — only written when present (older rows / partial coverage).
+function dailyItem(r) {
+  const item = {};
+  for (const f of DAILY_FIELDS) {
+    if (f === 'date') item.date = r.date;
+    else if (isNumber(r[f])) item[f] = r[f];
   }
   return item;
 }
 
 export async function batchPutData(records) {
-  // DynamoDB batch write max 25 items
-  const chunks = [];
-  for (let i = 0; i < records.length; i += 25) {
-    chunks.push(records.slice(i, i + 25));
-  }
-
-  for (const chunk of chunks) {
-    const putRequests = chunk.map(r => ({ PutRequest: { Item: buildItem(r) } }));
-
-    await client.send(new BatchWriteItemCommand({
-      RequestItems: { [TABLE_NAME]: putRequests },
-    }));
-  }
+  await batchWrite(records.map(r => ({ PutRequest: { Item: dailyItem(r) } })), 'breadth rows');
 }
 
-export async function putData(record) {
-  await client.send(new PutItemCommand({
-    TableName: TABLE_NAME,
-    Item: buildItem(record),
-  }));
-}
-
-/**
- * Delete rows for the given dates (e.g. dropped phantom/holiday days).
- * Uses BatchWriteItem (DeleteRequest), max 25 per batch.
- */
+/** Delete items by key (dropped phantom/holiday days, stale month or session items). */
 export async function deleteDates(dates) {
-  const list = dates.filter(Boolean);
-  for (let i = 0; i < list.length; i += 25) {
-    const chunk = list.slice(i, i + 25);
-    const deleteRequests = chunk.map(date => ({
-      DeleteRequest: { Key: { date: { S: date } } },
-    }));
-    await client.send(new BatchWriteItemCommand({
-      RequestItems: { [TABLE_NAME]: deleteRequests },
-    }));
-  }
+  await batchWrite(dates.filter(Boolean).map(date => ({ DeleteRequest: { Key: { date } } })), 'deletes');
 }
 
 // ── Valuation ──
@@ -123,33 +114,29 @@ export async function deleteDates(dates) {
 const VALUATION_KEY = '_valuation';
 
 export async function putValuation(rows, attempted, multiples = null) {
-  const item = {
-    date: { S: VALUATION_KEY },
-    updatedAt: { S: new Date().toISOString() },
+  await putItem({
+    date: VALUATION_KEY,
+    updatedAt: now(),
     // How many tickers were tried, so the page can report what fell out
     // rather than silently showing only the names that valued.
-    attempted: { N: String(attempted) },
-    rows: { S: JSON.stringify(rows) },
-  };
-  // P/E and P/BV against the sector median ({ rows, sectors }), from the same
-  // run. Wider than the ranking: measured 2026-12-08, 588 companies against
-  // 372, ~145KB beside the ranking's ~90KB, under the 400KB item limit.
-  if (multiples) item.multiples = { S: JSON.stringify(multiples) };
-  await client.send(new PutItemCommand({ TableName: TABLE_NAME, Item: item }));
+    attempted,
+    rows: JSON.stringify(rows),
+    // P/E and P/BV against the sector median ({ rows, sectors }), from the same
+    // run. Wider than the ranking: measured 2026-12-08, 588 companies against
+    // 372, ~145KB beside the ranking's ~90KB, under the 400KB item limit.
+    multiples: multiples ? JSON.stringify(multiples) : undefined,
+  });
 }
 
 export async function getValuation() {
-  const result = await client.send(new GetItemCommand({
-    TableName: TABLE_NAME,
-    Key: { date: { S: VALUATION_KEY } },
-  }));
-  if (!result.Item?.rows?.S) return { updatedAt: null, attempted: 0, rows: [], multiples: null };
+  const item = await getItem(VALUATION_KEY);
+  if (typeof item?.rows !== 'string') return { updatedAt: null, attempted: 0, rows: [], multiples: null };
   return {
-    updatedAt: result.Item.updatedAt?.S || null,
-    attempted: result.Item.attempted?.N ? parseInt(result.Item.attempted.N, 10) : 0,
-    rows: JSON.parse(result.Item.rows.S),
+    updatedAt: item.updatedAt || null,
+    attempted: item.attempted ?? 0,
+    rows: parsed(item, 'rows', []),
     // Absent on an item written before the multiples existed.
-    multiples: result.Item.multiples?.S ? JSON.parse(result.Item.multiples.S) : null,
+    multiples: parsed(item, 'multiples', null),
   };
 }
 
@@ -161,26 +148,12 @@ export async function getValuation() {
 const INDEX_VALUATION_KEY = '_valindex';
 
 export async function getIndexValuation() {
-  const result = await client.send(new GetItemCommand({
-    TableName: TABLE_NAME,
-    Key: { date: { S: INDEX_VALUATION_KEY } },
-  }));
-  return {
-    latest: result.Item?.latest?.S ? JSON.parse(result.Item.latest.S) : null,
-    history: result.Item?.history?.S ? JSON.parse(result.Item.history.S) : [],
-  };
+  const item = await getItem(INDEX_VALUATION_KEY);
+  return { latest: parsed(item, 'latest', null), history: parsed(item, 'history', []) };
 }
 
 export async function putIndexValuation(latest, history) {
-  await client.send(new PutItemCommand({
-    TableName: TABLE_NAME,
-    Item: {
-      date: { S: INDEX_VALUATION_KEY },
-      updatedAt: { S: new Date().toISOString() },
-      latest: { S: JSON.stringify(latest) },
-      history: { S: JSON.stringify(history) },
-    },
-  }));
+  await putItem({ date: INDEX_VALUATION_KEY, updatedAt: now(), latest: JSON.stringify(latest), history: JSON.stringify(history) });
 }
 
 // ── IHSG closes Yahoo left empty ──
@@ -190,22 +163,11 @@ export async function putIndexValuation(latest, history) {
 const INDEX_CLOSES_KEY = '_ihsgcloses';
 
 export async function getIndexCloses() {
-  const result = await client.send(new GetItemCommand({
-    TableName: TABLE_NAME,
-    Key: { date: { S: INDEX_CLOSES_KEY } },
-  }));
-  return result.Item?.closes?.S ? JSON.parse(result.Item.closes.S) : {};
+  return parsed(await getItem(INDEX_CLOSES_KEY), 'closes', {});
 }
 
 export async function putIndexCloses(closes) {
-  await client.send(new PutItemCommand({
-    TableName: TABLE_NAME,
-    Item: {
-      date: { S: INDEX_CLOSES_KEY },
-      updatedAt: { S: new Date().toISOString() },
-      closes: { S: JSON.stringify(closes) },
-    },
-  }));
+  await putItem({ date: INDEX_CLOSES_KEY, updatedAt: now(), closes: JSON.stringify(closes) });
 }
 
 // ── Sentiment ──
@@ -216,29 +178,26 @@ export async function putIndexCloses(closes) {
 const SENTIMENT_PREFIX = 'sent#';
 
 export async function putSentiment({ date, score, label, summary, headlineCount, source = 'live', method = 'tape', events = [] }) {
-  await client.send(new PutItemCommand({
-    TableName: TABLE_NAME,
-    Item: {
-      date: { S: `${SENTIMENT_PREFIX}${date}` },
-      day: { S: date },
-      score: { N: String(score) },
-      label: { S: label || '' },
-      summary: { S: summary || '' },
-      headlineCount: { N: String(headlineCount) },
-      // 'live' = same-day RSS headlines (the daily pipeline); 'backfill' =
-      // retrospective search-engine results (see backfill-sentiment.js). Kept
-      // distinct because the two aren't scored from equivalent input — a
-      // backfilled day draws on whatever a search index still has, not the
-      // full same-day news cycle.
-      source: { S: source },
-      // Which question the score answers ('tape' | 'beyond-tape', see METHOD in
-      // scrapers/sentiment.js). Readings from before the field are 'tape'.
-      method: { S: method },
-      // The events behind the score, as JSON (a few hundred bytes).
-      events: { S: JSON.stringify(events || []) },
-      updatedAt: { S: new Date().toISOString() },
-    },
-  }));
+  await putItem({
+    date: `${SENTIMENT_PREFIX}${date}`,
+    day: date,
+    score,
+    label: label || '',
+    summary: summary || '',
+    headlineCount,
+    // 'live' = same-day RSS headlines (the daily pipeline); 'backfill' =
+    // retrospective search-engine results (see backfill-sentiment.js). Kept
+    // distinct because the two aren't scored from equivalent input — a
+    // backfilled day draws on whatever a search index still has, not the
+    // full same-day news cycle.
+    source,
+    // Which question the score answers ('tape' | 'beyond-tape', see METHOD in
+    // scrapers/sentiment.js). Readings from before the field are 'tape'.
+    method,
+    // The events behind the score, as JSON (a few hundred bytes).
+    events: JSON.stringify(events || []),
+    updatedAt: now(),
+  });
 }
 
 function parseEvents(json) {
@@ -247,31 +206,17 @@ function parseEvents(json) {
 }
 
 export async function getAllSentiment() {
-  const items = [];
-  let lastEvaluatedKey;
-  do {
-    const result = await client.send(new ScanCommand({
-      TableName: TABLE_NAME,
-      FilterExpression: 'begins_with(#d, :p)',
-      ExpressionAttributeNames: { '#d': 'date' },
-      ExpressionAttributeValues: { ':p': { S: SENTIMENT_PREFIX } },
-      ExclusiveStartKey: lastEvaluatedKey,
-    }));
-    items.push(...(result.Items || []));
-    lastEvaluatedKey = result.LastEvaluatedKey;
-  } while (lastEvaluatedKey);
-
-  return items
+  return (await scanPrefix(SENTIMENT_PREFIX))
     .map(item => ({
-      date: item.day.S,
-      score: parseFloat(item.score.N),
-      label: item.label?.S || '',
-      summary: item.summary?.S || '',
-      headlineCount: item.headlineCount?.N ? parseInt(item.headlineCount.N, 10) : null,
-      source: item.source?.S || 'live',
-      method: item.method?.S || 'tape',
-      events: parseEvents(item.events?.S),
-      updatedAt: item.updatedAt?.S || null,
+      date: item.day,
+      score: item.score,
+      label: item.label || '',
+      summary: item.summary || '',
+      headlineCount: item.headlineCount ?? null,
+      source: item.source || 'live',
+      method: item.method || 'tape',
+      events: parseEvents(item.events),
+      updatedAt: item.updatedAt || null,
     }))
     .sort((a, b) => a.date.localeCompare(b.date));
 }
@@ -291,64 +236,22 @@ const MA200W_PREFIX = 'ma200w#';
 const MA200W_SNAPSHOT_KEY = '_ma200w_latest';
 
 export async function putMa200wDaily({ date, universeCount, pctNear, pctBelow }) {
-  await client.send(new PutItemCommand({
-    TableName: TABLE_NAME,
-    Item: {
-      date: { S: `${MA200W_PREFIX}${date}` },
-      day: { S: date },
-      universeCount: { N: String(universeCount) },
-      pctNear: { N: String(pctNear) },
-      pctBelow: { N: String(pctBelow) },
-    },
-  }));
+  await putItem({ date: `${MA200W_PREFIX}${date}`, day: date, universeCount, pctNear, pctBelow });
 }
 
 export async function getAllMa200wDaily() {
-  const items = [];
-  let lastEvaluatedKey;
-  do {
-    const result = await client.send(new ScanCommand({
-      TableName: TABLE_NAME,
-      FilterExpression: 'begins_with(#d, :p)',
-      ExpressionAttributeNames: { '#d': 'date' },
-      ExpressionAttributeValues: { ':p': { S: MA200W_PREFIX } },
-      ExclusiveStartKey: lastEvaluatedKey,
-    }));
-    items.push(...(result.Items || []));
-    lastEvaluatedKey = result.LastEvaluatedKey;
-  } while (lastEvaluatedKey);
-
-  return items
-    .map(item => ({
-      date: item.day.S,
-      universeCount: parseInt(item.universeCount.N, 10),
-      pctNear: parseFloat(item.pctNear.N),
-      pctBelow: parseFloat(item.pctBelow.N),
-    }))
+  return (await scanPrefix(MA200W_PREFIX))
+    .map(item => ({ date: item.day, universeCount: item.universeCount, pctNear: item.pctNear, pctBelow: item.pctBelow }))
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 
 export async function putMa200wSnapshot(rows) {
-  await client.send(new PutItemCommand({
-    TableName: TABLE_NAME,
-    Item: {
-      date: { S: MA200W_SNAPSHOT_KEY },
-      updatedAt: { S: new Date().toISOString() },
-      rows: { S: JSON.stringify(rows) },
-    },
-  }));
+  await putItem({ date: MA200W_SNAPSHOT_KEY, updatedAt: now(), rows: JSON.stringify(rows) });
 }
 
 export async function getMa200wSnapshot() {
-  const result = await client.send(new GetItemCommand({
-    TableName: TABLE_NAME,
-    Key: { date: { S: MA200W_SNAPSHOT_KEY } },
-  }));
-  if (!result.Item?.rows?.S) return { updatedAt: null, rows: [] };
-  return {
-    updatedAt: result.Item.updatedAt?.S || null,
-    rows: JSON.parse(result.Item.rows.S),
-  };
+  const item = await getItem(MA200W_SNAPSHOT_KEY);
+  return { updatedAt: item?.updatedAt || null, rows: parsed(item, 'rows', []) };
 }
 
 // ── Index movers ──
@@ -359,29 +262,18 @@ export async function getMa200wSnapshot() {
 const MOVERS_KEY = '_movers';
 
 export async function putMovers(days, floatAsOf) {
-  await client.send(new PutItemCommand({
-    TableName: TABLE_NAME,
-    Item: {
-      date: { S: MOVERS_KEY },
-      updatedAt: { S: new Date().toISOString() },
-      // Which free-float table the weights came from, so the page can say so.
-      floatAsOf: { S: floatAsOf || '' },
-      rows: { S: JSON.stringify(days) },
-    },
-  }));
+  await putItem({
+    date: MOVERS_KEY,
+    updatedAt: now(),
+    // Which free-float table the weights came from, so the page can say so.
+    floatAsOf: floatAsOf || '',
+    rows: JSON.stringify(days),
+  });
 }
 
 export async function getMovers() {
-  const result = await client.send(new GetItemCommand({
-    TableName: TABLE_NAME,
-    Key: { date: { S: MOVERS_KEY } },
-  }));
-  if (!result.Item?.rows?.S) return { updatedAt: null, floatAsOf: null, rows: [] };
-  return {
-    updatedAt: result.Item.updatedAt?.S || null,
-    floatAsOf: result.Item.floatAsOf?.S || null,
-    rows: JSON.parse(result.Item.rows.S),
-  };
+  const item = await getItem(MOVERS_KEY);
+  return { updatedAt: item?.updatedAt || null, floatAsOf: item?.floatAsOf || null, rows: parsed(item, 'rows', []) };
 }
 
 // ── Index movers, every constituent per session (for date ranges) ──
@@ -392,11 +284,6 @@ export async function getMovers() {
 // refresh. A range request reads only the months it spans.
 const MOVERS_MONTH_PREFIX = 'movers#';
 
-const monthBefore = month => {
-  const [y, m] = month.split('-').map(Number);
-  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`;
-};
-
 export async function putMoversMonths(days) {
   const byMonth = new Map();
   for (const d of days) {
@@ -404,16 +291,9 @@ export async function putMoversMonths(days) {
     if (!byMonth.has(month)) byMonth.set(month, []);
     byMonth.get(month).push(d);
   }
-  const updatedAt = new Date().toISOString();
+  const updatedAt = now();
   for (const [month, rows] of byMonth) {
-    await client.send(new PutItemCommand({
-      TableName: TABLE_NAME,
-      Item: {
-        date: { S: `${MOVERS_MONTH_PREFIX}${month}` },
-        updatedAt: { S: updatedAt },
-        days: { S: JSON.stringify(rows) },
-      },
-    }));
+    await putItem({ date: `${MOVERS_MONTH_PREFIX}${month}`, updatedAt, days: JSON.stringify(rows) });
   }
   // The window slides a session a day, so the month it just left is stale:
   // drop it (and the one before, in case a refresh was missed) rather than
@@ -427,11 +307,8 @@ export async function putMoversMonths(days) {
 
 /** Every stored session in the given months (YYYY-MM), in no particular order. */
 export async function getMoversDays(months) {
-  const results = await Promise.all(months.map(month => client.send(new GetItemCommand({
-    TableName: TABLE_NAME,
-    Key: { date: { S: `${MOVERS_MONTH_PREFIX}${month}` } },
-  }))));
-  return results.flatMap(r => (r.Item?.days?.S ? JSON.parse(r.Item.days.S) : []));
+  const items = await Promise.all(months.map(month => getItem(`${MOVERS_MONTH_PREFIX}${month}`)));
+  return items.flatMap(item => parsed(item, 'days', []));
 }
 
 // ── Sectors ──
@@ -443,23 +320,12 @@ export async function getMoversDays(months) {
 const SECTORS_KEY = '_sectors';
 
 export async function getSectors() {
-  const result = await client.send(new GetItemCommand({
-    TableName: TABLE_NAME,
-    Key: { date: { S: SECTORS_KEY } },
-  }));
-  return result.Item?.sectors?.S ? JSON.parse(result.Item.sectors.S) : {};
+  return parsed(await getItem(SECTORS_KEY), 'sectors', {});
 }
 
 export async function putSectors(fresh) {
   const merged = { ...await getSectors(), ...fresh };
-  await client.send(new PutItemCommand({
-    TableName: TABLE_NAME,
-    Item: {
-      date: { S: SECTORS_KEY },
-      updatedAt: { S: new Date().toISOString() },
-      sectors: { S: JSON.stringify(merged) },
-    },
-  }));
+  await putItem({ date: SECTORS_KEY, updatedAt: now(), sectors: JSON.stringify(merged) });
   return Object.keys(merged).length;
 }
 
@@ -476,25 +342,10 @@ export async function putSectors(fresh) {
 const LEDGER_KEY = '_ledger';
 const LEDGER_PREFIX = 'day#';
 
-async function batchWriteAll(requests) {
-  for (let i = 0; i < requests.length; i += 25) {
-    let pending = { [TABLE_NAME]: requests.slice(i, i + 25) };
-    for (let attempt = 0; pending[TABLE_NAME]?.length; attempt++) {
-      if (attempt > 5) throw new Error('BatchWriteItem kept returning unprocessed items');
-      if (attempt) await new Promise(r => setTimeout(r, 200 * 2 ** attempt));
-      const result = await client.send(new BatchWriteItemCommand({ RequestItems: pending }));
-      pending = result.UnprocessedItems || {};
-    }
-  }
-}
-
 async function getLedgerIndex() {
-  const result = await client.send(new GetItemCommand({
-    TableName: TABLE_NAME,
-    Key: { date: { S: LEDGER_KEY } },
-  }));
-  if (!result.Item?.dates?.S) return null;
-  return { origin: result.Item.origin.S, dates: JSON.parse(result.Item.dates.S) };
+  const item = await getItem(LEDGER_KEY);
+  if (typeof item?.dates !== 'string') return null;
+  return { origin: item.origin, dates: JSON.parse(item.dates) };
 }
 
 /** days: Map(date → { ticker: [close, cumVol, cumValue, ageDays] }), ascending. */
@@ -503,27 +354,12 @@ export async function putLedger(days) {
   if (!dates.length) return;
   const origin = dates[0];
   const previous = await getLedgerIndex();
-  const updatedAt = new Date().toISOString();
-  await batchWriteAll(dates.map(date => ({
-    PutRequest: {
-      Item: {
-        date: { S: `${LEDGER_PREFIX}${date}` },
-        origin: { S: origin },
-        updatedAt: { S: updatedAt },
-        stocks: { S: JSON.stringify(days.get(date)) },
-      },
-    },
-  })));
+  const updatedAt = now();
+  await batchWrite(dates.map(date => ({
+    PutRequest: { Item: { date: `${LEDGER_PREFIX}${date}`, origin, updatedAt, stocks: JSON.stringify(days.get(date)) } },
+  })), 'ledger sessions');
   // The index goes last: until it lands, readers keep the old calendar.
-  await client.send(new PutItemCommand({
-    TableName: TABLE_NAME,
-    Item: {
-      date: { S: LEDGER_KEY },
-      origin: { S: origin },
-      updatedAt: { S: updatedAt },
-      dates: { S: JSON.stringify(dates) },
-    },
-  }));
+  await putItem({ date: LEDGER_KEY, origin, updatedAt, dates: JSON.stringify(dates) });
   // Sessions the window has slid past.
   const keep = new Set(dates);
   const gone = (previous?.dates || []).filter(d => !keep.has(d));
@@ -540,29 +376,16 @@ export async function getLedger(pickSpan) {
   if (!index) return null;
   const span = pickSpan(index.dates);
   if (!span) return { dates: index.dates };
-  const read = date => client.send(new GetItemCommand({
-    TableName: TABLE_NAME,
-    Key: { date: { S: `${LEDGER_PREFIX}${date}` } },
-  })).then(r => r.Item);
-  const [base, end] = await Promise.all([read(span.base), read(span.to)]);
-  if (!base || !end || base.origin?.S !== index.origin || end.origin?.S !== index.origin) return { stale: true };
-  return {
-    dates: index.dates,
-    span,
-    base: JSON.parse(base.stocks.S),
-    end: JSON.parse(end.stocks.S),
-  };
+  const [base, end] = await Promise.all([getItem(`${LEDGER_PREFIX}${span.base}`), getItem(`${LEDGER_PREFIX}${span.to}`)]);
+  if (!base || !end || base.origin !== index.origin || end.origin !== index.origin) return { stale: true };
+  return { dates: index.dates, span, base: JSON.parse(base.stocks), end: JSON.parse(end.stocks) };
 }
 
 // Before the ledger: each session's top 20 a month per item (`top#YYYY-MM`).
 // No longer written; read only until the first refresh writes the ledger.
 // The leftover items can be deleted once it has.
 export async function getTopDay(date) {
-  const result = await client.send(new GetItemCommand({
-    TableName: TABLE_NAME,
-    Key: { date: { S: `top#${date.slice(0, 7)}` } },
-  }));
-  return result.Item?.days?.S ? (JSON.parse(result.Item.days.S)[date] || null) : null;
+  return parsed(await getItem(`top#${date.slice(0, 7)}`), 'days', {})[date] || null;
 }
 
 // ── Free-float snapshots ──
@@ -573,35 +396,12 @@ export async function getTopDay(date) {
 const FLOAT_PREFIX = 'ff#';
 
 export async function putFloatSnapshot({ date, floats, attempted }) {
-  await client.send(new PutItemCommand({
-    TableName: TABLE_NAME,
-    Item: {
-      date: { S: `${FLOAT_PREFIX}${date}` },
-      day: { S: date },
-      attempted: { N: String(attempted) },
-      floats: { S: JSON.stringify(floats) },
-      updatedAt: { S: new Date().toISOString() },
-    },
-  }));
+  await putItem({ date: `${FLOAT_PREFIX}${date}`, day: date, attempted, floats: JSON.stringify(floats), updatedAt: now() });
 }
 
 export async function getFloatSnapshots() {
-  const items = [];
-  let lastEvaluatedKey;
-  do {
-    const result = await client.send(new ScanCommand({
-      TableName: TABLE_NAME,
-      FilterExpression: 'begins_with(#d, :p)',
-      ExpressionAttributeNames: { '#d': 'date' },
-      ExpressionAttributeValues: { ':p': { S: FLOAT_PREFIX } },
-      ExclusiveStartKey: lastEvaluatedKey,
-    }));
-    items.push(...(result.Items || []));
-    lastEvaluatedKey = result.LastEvaluatedKey;
-  } while (lastEvaluatedKey);
-
-  return items
-    .map(item => ({ date: item.day.S, floats: JSON.parse(item.floats.S) }))
+  return (await scanPrefix(FLOAT_PREFIX))
+    .map(item => ({ date: item.day, floats: JSON.parse(item.floats) }))
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 
@@ -609,35 +409,24 @@ export async function getFloatSnapshots() {
 // Same primitive serves two different jobs: a mutex (block a second run while
 // one is in flight) and a cooldown (block rapid repeats even sequentially).
 async function acquireLock(key, ttlMs) {
-  const now = Date.now();
+  const at = Date.now();
   try {
-    await client.send(new PutItemCommand({
+    await client.send(new PutCommand({
       TableName: TABLE_NAME,
-      Item: {
-        date: { S: key },
-        lockedAt: { N: String(now) },
-        ttl: { N: String(now + ttlMs) },
-      },
+      Item: { date: key, lockedAt: at, ttl: at + ttlMs },
       ConditionExpression: 'attribute_not_exists(#d) OR #t < :cutoff',
       ExpressionAttributeNames: { '#d': 'date', '#t': 'lockedAt' },
-      ExpressionAttributeValues: {
-        ':cutoff': { N: String(now - ttlMs) },
-      },
+      ExpressionAttributeValues: { ':cutoff': at - ttlMs },
     }));
     return true;
   } catch (err) {
-    if (err.name === 'ConditionalCheckFailedException') {
-      return false; // Lock already held
-    }
+    if (err.name === 'ConditionalCheckFailedException') return false; // Lock already held
     throw err;
   }
 }
 
 async function releaseLock(key) {
-  await client.send(new DeleteItemCommand({
-    TableName: TABLE_NAME,
-    Key: { date: { S: key } },
-  }));
+  await client.send(new DeleteCommand({ TableName: TABLE_NAME, Key: { date: key } }));
 }
 
 // ── Bandarmology ──
@@ -650,47 +439,24 @@ const BANDAR_KEY = '_bandarmology';
 const BANDAR_PREFIX = 'bm#';
 
 export async function putBandarmology({ asOf, rows, attempted }, seriesByCode) {
-  const items = Object.entries(seriesByCode).map(([code, series]) => ({
-    PutRequest: { Item: { date: { S: BANDAR_PREFIX + code }, updatedAt: { S: new Date().toISOString() }, series: { S: JSON.stringify(series) } } },
-  }));
-  for (let i = 0; i < items.length; i += 25) {
-    let pending = { [TABLE_NAME]: items.slice(i, i + 25) };
-    // BatchWriteItem may hand some writes back under load; retry those.
-    for (let tries = 0; pending[TABLE_NAME]?.length && tries < 5; tries++) {
-      const res = await client.send(new BatchWriteItemCommand({ RequestItems: pending }));
-      pending = res.UnprocessedItems || {};
-      if (pending[TABLE_NAME]?.length) await new Promise(r => setTimeout(r, 500 * 2 ** tries));
-    }
-    if (pending[TABLE_NAME]?.length) throw new Error(`bandarmology: ${pending[TABLE_NAME].length} stock items not written`);
-  }
+  const updatedAt = now();
+  await batchWrite(Object.entries(seriesByCode).map(([code, series]) => ({
+    PutRequest: { Item: { date: BANDAR_PREFIX + code, updatedAt, series: JSON.stringify(series) } },
+  })), 'bandarmology stock items');
   // The summary last, so the page never lists a stock whose series isn't stored.
-  await client.send(new PutItemCommand({
-    TableName: TABLE_NAME,
-    Item: {
-      date: { S: BANDAR_KEY },
-      updatedAt: { S: new Date().toISOString() },
-      asOf: { S: asOf },
-      attempted: { N: String(attempted) },
-      rows: { S: JSON.stringify(rows) },
-    },
-  }));
+  await putItem({ date: BANDAR_KEY, updatedAt, asOf, attempted, rows: JSON.stringify(rows) });
 }
 
 export async function getBandarmology() {
-  const result = await client.send(new GetItemCommand({ TableName: TABLE_NAME, Key: { date: { S: BANDAR_KEY } } }));
-  if (!result.Item?.rows?.S) return { updatedAt: null, asOf: null, attempted: 0, rows: [] };
-  return {
-    updatedAt: result.Item.updatedAt?.S || null,
-    asOf: result.Item.asOf?.S || null,
-    attempted: result.Item.attempted?.N ? parseInt(result.Item.attempted.N, 10) : 0,
-    rows: JSON.parse(result.Item.rows.S),
-  };
+  const item = await getItem(BANDAR_KEY);
+  if (typeof item?.rows !== 'string') return { updatedAt: null, asOf: null, attempted: 0, rows: [] };
+  return { updatedAt: item.updatedAt || null, asOf: item.asOf || null, attempted: item.attempted ?? 0, rows: JSON.parse(item.rows) };
 }
 
 export async function getBandarmologyStock(code) {
-  const result = await client.send(new GetItemCommand({ TableName: TABLE_NAME, Key: { date: { S: BANDAR_PREFIX + code } } }));
-  if (!result.Item?.series?.S) return null;
-  return { updatedAt: result.Item.updatedAt?.S || null, series: JSON.parse(result.Item.series.S) };
+  const item = await getItem(BANDAR_PREFIX + code);
+  if (typeof item?.series !== 'string') return null;
+  return { updatedAt: item.updatedAt || null, series: JSON.parse(item.series) };
 }
 
 // ── Market foreign flow ──
@@ -703,64 +469,42 @@ const FOREIGN_MONTH_PREFIX = 'fflow#';
 const ITEM_LIMIT = 390 * 1024;
 
 export async function putForeignMonths(months) {
-  const updatedAt = new Date().toISOString();
+  const updatedAt = now();
   for (const [month, days] of Object.entries(months)) {
     const body = JSON.stringify(days);
     if (body.length > ITEM_LIMIT) throw new Error(`foreign flow ${month}: ${body.length} bytes, over DynamoDB's item limit`);
-    await client.send(new PutItemCommand({
-      TableName: TABLE_NAME,
-      Item: { date: { S: FOREIGN_MONTH_PREFIX + month }, updatedAt: { S: updatedAt }, days: { S: body } },
-    }));
+    await putItem({ date: FOREIGN_MONTH_PREFIX + month, updatedAt, days: body });
   }
 }
 
 /** The months asked for, merged: { date: { CODE: [netM, close] } }. */
 export async function getForeignDays(months) {
-  const results = await Promise.all(months.map(month => client.send(new GetItemCommand({
-    TableName: TABLE_NAME,
-    Key: { date: { S: FOREIGN_MONTH_PREFIX + month } },
-  }))));
-  return Object.assign({}, ...results.map(r => (r.Item?.days?.S ? JSON.parse(r.Item.days.S) : {})));
+  const items = await Promise.all(months.map(month => getItem(FOREIGN_MONTH_PREFIX + month)));
+  return Object.assign({}, ...items.map(item => parsed(item, 'days', {})));
 }
 
 // ── Refresh Lock — prevents two overlapping full-universe A/D scrapes ──
 const LOCK_KEY = '_refresh_lock';
 const LOCK_TTL_MS = 30 * 60 * 1000; // 30 minutes
 
-export async function acquireRefreshLock() {
-  return acquireLock(LOCK_KEY, LOCK_TTL_MS);
-}
-
-export async function releaseRefreshLock() {
-  return releaseLock(LOCK_KEY);
-}
+export const acquireRefreshLock = () => acquireLock(LOCK_KEY, LOCK_TTL_MS);
+export const releaseRefreshLock = () => releaseLock(LOCK_KEY);
 
 // ── Valuation Lock — the valuation run is its own ~500s job (three Yahoo calls
 // per ticker); block overlapping runs the same way as the breadth scrape ──
 const VALUATION_LOCK_KEY = '_valuation_lock';
 const VALUATION_LOCK_TTL_MS = 45 * 60 * 1000;
 
-export async function acquireValuationLock() {
-  return acquireLock(VALUATION_LOCK_KEY, VALUATION_LOCK_TTL_MS);
-}
+export const acquireValuationLock = () => acquireLock(VALUATION_LOCK_KEY, VALUATION_LOCK_TTL_MS);
+export const releaseValuationLock = () => releaseLock(VALUATION_LOCK_KEY);
 
-export async function releaseValuationLock() {
-  return releaseLock(VALUATION_LOCK_KEY);
-}
-
-// ── Sentiment cooldown — each refresh is a billed LLM call behind a public,
-// unauthenticated POST route. This blocks rapid repeats (accidental or
-// deliberate) rather than leaving that route free to spam. 5 minutes is well
-// under the once-a-day cadence the reading actually needs.
+// ── Sentiment cooldown — each refresh is a billed LLM call. This blocks rapid
+// repeats (accidental or deliberate); 5 minutes is well under the once-a-day
+// cadence the reading actually needs.
 const SENTIMENT_LOCK_KEY = '_sentiment_lock';
 const SENTIMENT_COOLDOWN_MS = 5 * 60 * 1000;
 
-export async function acquireSentimentCooldown() {
-  return acquireLock(SENTIMENT_LOCK_KEY, SENTIMENT_COOLDOWN_MS);
-}
-
-export async function releaseSentimentCooldown() {
-  return releaseLock(SENTIMENT_LOCK_KEY);
-}
+export const acquireSentimentCooldown = () => acquireLock(SENTIMENT_LOCK_KEY, SENTIMENT_COOLDOWN_MS);
+export const releaseSentimentCooldown = () => releaseLock(SENTIMENT_LOCK_KEY);
 
 export { TABLE_NAME };

@@ -6,13 +6,14 @@
 import { strictEqual, ok, deepStrictEqual } from 'node:assert';
 import { test, describe } from 'node:test';
 
-import { buildDailyCounts, computeSeries, isStaleComparison, parseChart } from './scrapers/yahoo.js';
+import { foldTicker, computeSeries, isStaleComparison, parseChart } from './scrapers/yahoo.js';
 import { FALLBACK_TICKERS, IDX_TICKERS, DELISTED_TICKERS, getAllTickers } from './lib/tickers.js';
 import { dcfPerShare, residualIncomePerShare, isFinancial, median, trailingTwelveMonths, mostRecent, DISCOUNT_RATE, TERMINAL_GROWTH, perShareBasics, sectorMultiples, attachSectorValues, MIN_PEERS, revenueSeries, indexValuation, mergeIndexHistory, parseFundamentals } from './scrapers/valuation.js';
-import { parseRssItems, mergeHeadlines, wibDateString, filterToday } from './scrapers/news.js';
+import { parseRssItems, mergeHeadlines, filterToday } from './scrapers/news.js';
 import { parseScoreResponse, buildPrompt, MAX_EVENTS } from './scrapers/sentiment.js';
 import { weeklyCloses, ma200wSnapshot, summarizeMa200w } from './scrapers/ma200w.js';
-import { valueOn, capWeights, computeMovers, moversHistoryStart, aggregateMovers, aggregateSession, parseRange, monthsSpanned } from './scrapers/movers.js';
+import { valueOn, capWeights, computeMovers, moversHistoryStart, aggregateMovers, aggregateSession, parseRange } from './scrapers/movers.js';
+import { monthsSpanned } from './lib/dates.js';
 import { parseStat, buildFloatSnapshot, MIN_COVERAGE } from './scrapers/freefloat.js';
 import { createLedger, ledgerSpan, rankLedger, ledgerMoves } from './scrapers/ledger.js';
 import { HSC_SCHEDULE, hscExcludedOn, FLOAT_OVERRIDES, floatOverrideOn } from './lib/ihsg-rules.js';
@@ -118,32 +119,35 @@ describe('computeSeries — McClellan oscillator', () => {
   });
 });
 
-describe('buildDailyCounts', () => {
-  test('aggregates per-ticker directions into per-day counts', () => {
-    const counts = buildDailyCounts([
-      [
-        { date: '2026-01-01', direction: 'advance' },
-        { date: '2026-01-02', direction: 'decline' },
-      ],
-      [
-        { date: '2026-01-01', direction: 'decline' },
-        { date: '2026-01-02', direction: 'unchanged' },
-      ],
-    ]);
-    strictEqual(counts['2026-01-01'].advances, 1);
-    strictEqual(counts['2026-01-01'].declines, 1);
-    strictEqual(counts['2026-01-02'].unchanged, 1);
-    strictEqual(counts['2026-01-02'].declines, 1);
+describe('foldTicker — the breadth count the nightly refresh runs', () => {
+  const bar = (date, adjClose, close = adjClose) => ({ date, adjClose, close });
+
+  test('each ticker adds its own advance, decline or unchanged to the day', () => {
+    const days = {};
+    foldTicker(days, [bar('2026-01-01', 100), bar('2026-01-02', 101), bar('2026-01-05', 99)]);
+    foldTicker(days, [bar('2026-01-01', 50), bar('2026-01-02', 50), bar('2026-01-05', 51)]);
+    deepStrictEqual(days['2026-01-02'], { date: '2026-01-02', advances: 1, declines: 0, unchanged: 1 });
+    deepStrictEqual(days['2026-01-05'], { date: '2026-01-05', advances: 1, declines: 1, unchanged: 0 });
+    strictEqual(days['2026-01-01'], undefined); // a first bar has nothing to compare with
   });
 
-  test('feeds through computeSeries (dropping phantom days)', () => {
-    const allTickersAD = [
-      [{ date: '2026-01-01', direction: 'advance' }, { date: '2026-01-02', direction: 'advance' }],
-      [{ date: '2026-01-01', direction: 'advance' }, { date: '2026-01-02', direction: 'decline' }],
-    ];
-    const series = computeSeries(Object.values(buildDailyCounts(allTickersAD)));
+  test('classifies on the adjusted close: an ex-dividend drop is not a decline', () => {
+    const days = foldTicker({}, [bar('2024-03-13', 100, 5000), bar('2024-03-14', 100.2, 4810)]);
+    strictEqual(days['2024-03-14'].advances, 1);
+  });
+
+  test('skips the one comparison across a long halt, counts the rest', () => {
+    const days = foldTicker({}, [bar('2016-10-19', 10), bar('2016-10-20', 11), bar('2017-02-21', 18), bar('2017-02-22', 17)]);
+    strictEqual(days['2017-02-21'], undefined); // 124 days apart: a reopening, not a move
+    strictEqual(days['2017-02-22'].declines, 1);
+  });
+
+  test('feeds through computeSeries', () => {
+    const days = {};
+    foldTicker(days, [bar('2026-01-01', 1), bar('2026-01-02', 2), bar('2026-01-05', 3)]);
+    foldTicker(days, [bar('2026-01-01', 1), bar('2026-01-02', 2), bar('2026-01-05', 1)]);
+    const series = computeSeries(Object.values(days));
     strictEqual(series.length, 2);
-    // day1: 2 advances, 0 declines -> spread 2; day2: 1 advance, 1 decline -> spread 0
     strictEqual(series[0].spread, 2);
     strictEqual(series[1].spread, 0);
   });
@@ -1675,5 +1679,209 @@ describe('parseFundamentals — the currency a company files in now', () => {
     strictEqual(f.currency, 'IDR');
     deepStrictEqual(f.annualNetIncome, [{ date: '2024-12-31', value: 5 }]);
     deepStrictEqual(parseFundamentals(null), {});
+  });
+});
+
+// ── Shared helpers (lib/dates.js, lib/stats.js, lib/batch.js) ──
+// The pages import these too (isoWeek, mean, ema), so a change here moves both sides.
+import { addDays, daysBetween, isIsoDate, monthBefore, isoWeek, wibDateString } from './lib/dates.js';
+import { mean, sd, median as middle, percentile as pctile, ema } from './lib/stats.js';
+import { forEachBatch } from './lib/batch.js';
+
+describe('dates — calendar days in UTC', () => {
+  test('adding and counting days crosses months, years and leap days', () => {
+    strictEqual(addDays('2026-02-27', 2), '2026-03-01');
+    strictEqual(addDays('2024-02-28', 1), '2024-02-29');
+    strictEqual(addDays('2026-01-01', -1), '2025-12-31');
+    strictEqual(daysBetween('2026-10-20', '2026-11-19'), 30);
+    strictEqual(daysBetween('2026-11-19', '2026-10-20'), -30);
+  });
+  test('a real date only', () => {
+    ok(isIsoDate('2024-02-29'));
+    ok(!isIsoDate('2026-02-29'));
+    ok(!isIsoDate('2026-13-01'));
+    ok(!isIsoDate('2026-1-01'));
+    ok(!isIsoDate(null));
+  });
+  test('months', () => {
+    strictEqual(monthBefore('2026-01'), '2025-12');
+    strictEqual(monthBefore('2026-11'), '2026-10');
+    deepStrictEqual(monthsSpanned('2025-11-30', '2026-02-01'), ['2025-11', '2025-12', '2026-01', '2026-02']);
+  });
+  test('ISO weeks: the week that holds the Thursday names the year', () => {
+    strictEqual(isoWeek('2026-01-01'), '2026-01'); // a Thursday
+    strictEqual(isoWeek('2027-01-01'), '2026-53'); // a Friday: still 2026's last week
+    strictEqual(isoWeek('2024-12-30'), '2025-01'); // a Monday: already 2025's first
+    strictEqual(isoWeek('2026-11-09'), isoWeek('2026-11-13')); // Monday and Friday share a week
+  });
+  test('the Jakarta day rolls over at 17:00 UTC', () => {
+    strictEqual(wibDateString(new Date('2026-11-12T16:59:00Z')), '2026-11-12');
+    strictEqual(wibDateString(new Date('2026-11-12T17:00:00Z')), '2026-11-13');
+  });
+});
+
+describe('stats', () => {
+  test('mean, sample sd, median', () => {
+    strictEqual(mean([1, 2, 3, 4]), 2.5);
+    ok(Math.abs(sd([2, 4, 4, 4, 5, 5, 7, 9]) - 2.138) < 1e-3);
+    strictEqual(middle([3, 1, 2]), 2);
+    strictEqual(middle([4, 1, 3, 2]), 2.5);
+    strictEqual(middle([]), null);
+  });
+  test("percentile is numpy's linear method (LPM depends on it)", () => {
+    strictEqual(pctile([1, 2, 3, 4], 75), 3.25);
+    strictEqual(pctile([10], 75), 10);
+    ok(Number.isNaN(pctile([], 50)));
+  });
+  test('ema seeds with the first value and restarts after a gap', () => {
+    deepStrictEqual(ema([2, 4, null, 6, 8], 3), [2, 3, null, 6, 7]);
+  });
+});
+
+describe('batch', () => {
+  test('batches in order, pausing only between them', async () => {
+    const seen = [];
+    await forEachBatch([1, 2, 3, 4, 5], { size: 2 }, (batch, offset) => { seen.push([offset, batch]); });
+    deepStrictEqual(seen, [[0, [1, 2]], [2, [3, 4]], [4, [5]]]);
+  });
+});
+
+// ── lib/db.js against an in-memory DynamoDB (fixtures/fake-dynamodb.js) ──
+// The real SDK and wire protocol, no AWS: what goes in comes back out, a scan
+// reads every page, and writes DynamoDB hands back unprocessed are retried.
+import { startFakeDynamo, useFakeDynamo } from './fixtures/fake-dynamodb.js';
+import { before, after } from 'node:test';
+
+describe('db — round trips through the DocumentClient', () => {
+  let fake, db;
+  before(async () => {
+    fake = await startFakeDynamo({ pageSize: 5 }); // small pages: every scan below pages
+    useFakeDynamo(fake.url);
+    db = await import('./lib/db.js');
+  });
+  after(() => fake.close());
+
+  const day = i => ({
+    date: `2026-10-${String(i + 1).padStart(2, '0')}`, advances: 300 + i, declines: 200, unchanged: 100,
+    spread: 100 + i, ratio: 1.5, adLine: i, mcClellan: -3.25, pctAdvancing: 60, ihsg: 7000, ihsgVolume: null,
+  });
+
+  test('the breadth series comes back whole, in date order, across scan pages', async () => {
+    fake.items.clear();
+    await db.batchPutData([...Array(23).keys()].map(day).reverse());
+    await db.putValuation([{ ticker: 'BBCA' }], 1); // not a daily row: never in the series
+    const rows = await db.getAllData();
+    strictEqual(rows.length, 23);
+    strictEqual(rows[0].date, '2026-10-01');
+    strictEqual(rows[22].advances, 322);
+    strictEqual(rows[0].ihsgVolume, null); // a missing field reads back as null
+    strictEqual(rows[0].ihsgOpen, null);
+  });
+
+  test('writes handed back as unprocessed are retried, not lost', async () => {
+    fake.items.clear();
+    fake.state.unprocessedOnce = 4;
+    fake.state.batchCalls = 0;
+    await db.batchPutData([...Array(10).keys()].map(day));
+    strictEqual((await db.getAllData()).length, 10);
+    strictEqual(fake.state.batchCalls, 2); // the first batch, then its four retried
+    fake.state.unprocessedOnce = 3;
+    await db.deleteDates(['2026-10-01', '2026-10-02', '2026-10-03', '2026-10-04']);
+    strictEqual((await db.getAllData()).length, 6);
+  });
+
+  test('a prefix scan finds only its own items', async () => {
+    fake.items.clear();
+    for (const d of ['2026-12-05', '2026-12-08', '2026-12-07']) {
+      await db.putSentiment({ date: d, score: 10, label: 'neutral', summary: '', headlineCount: 9, method: 'beyond-tape', events: [{ event: d }] });
+    }
+    await db.putMa200wDaily({ date: '2026-12-08', universeCount: 800, pctNear: 12, pctBelow: 60 });
+    const sentiment = await db.getAllSentiment();
+    deepStrictEqual(sentiment.map(s => s.date), ['2026-12-05', '2026-12-07', '2026-12-08']);
+    deepStrictEqual(sentiment[2].events, [{ event: '2026-12-08' }]);
+    deepStrictEqual(await db.getAllMa200wDaily(), [{ date: '2026-12-08', universeCount: 800, pctNear: 12, pctBelow: 60 }]);
+  });
+
+  test('whole-collection items read back as written, and as empty before the first write', async () => {
+    fake.items.clear();
+    deepStrictEqual(await db.getValuation(), { updatedAt: null, attempted: 0, rows: [], multiples: null });
+    deepStrictEqual(await db.getSectors(), {});
+    await db.putValuation([{ ticker: 'BBCA', fairValue: 1 }], 957, { rows: [], sectors: {} });
+    const v = await db.getValuation();
+    strictEqual(v.attempted, 957);
+    deepStrictEqual(v.rows, [{ ticker: 'BBCA', fairValue: 1 }]);
+    await db.putSectors({ BBCA: 'Financial Services' });
+    strictEqual(await db.putSectors({ TLKM: 'Communication Services' }), 2); // merged, never shrunk
+  });
+
+  test('a lock is held until released', async () => {
+    fake.items.clear();
+    strictEqual(await db.acquireRefreshLock(), true);
+    strictEqual(await db.acquireRefreshLock(), false);
+    await db.releaseRefreshLock();
+    strictEqual(await db.acquireRefreshLock(), true);
+  });
+
+  // The API handler, on the same in-memory table (index.js reads it through lib/db.js).
+  const call = async (method, path, headers = {}) => {
+    const { handler } = await import('./index.js');
+    const res = await handler({ requestContext: { http: { method } }, rawPath: path, headers });
+    return { status: res.statusCode, body: JSON.parse(res.body), cache: res.headers['Cache-Control'] };
+  };
+
+  test('routes: a path with or without its trailing slash, cached; unknown paths 404', async () => {
+    fake.items.clear();
+    await db.batchPutData([...Array(3).keys()].map(day));
+    for (const path of ['/api/ad', '/api/ad/']) {
+      const res = await call('GET', path);
+      strictEqual(res.status, 200);
+      strictEqual(res.body.count, 3);
+      ok(res.cache.includes('s-maxage'));
+    }
+    strictEqual((await call('GET', '/api/nope')).status, 404);
+    strictEqual((await call('GET', '/api/bandarmology/TOOLONG')).status, 404);
+    strictEqual((await call('OPTIONS', '/api/ad')).status, 200);
+  });
+
+  test('dates in the path are checked, and a range is capped at 14 months', async () => {
+    strictEqual((await call('GET', '/api/movers/2026-02-30/2026-03-01')).status, 400);
+    strictEqual((await call('GET', '/api/session/yesterday')).status, 400);
+    strictEqual((await call('GET', '/api/foreign/2024-01-01/2026-01-01')).status, 400);
+    const empty = await call('GET', '/api/movers/2026-03-01/2026-03-31');
+    strictEqual(empty.status, 200); // nothing on record is an answer, held briefly
+    strictEqual(empty.body.success, false);
+    ok(!empty.cache.includes('s-maxage'));
+  });
+
+  test('every refresh route needs the key — sentiment too — compared in full', async () => {
+    process.env.REFRESH_API_KEY = 'right-key';
+    for (const path of ['/api/ad/refresh', '/api/valuation/refresh', '/api/sentiment/refresh', '/api/freefloat/refresh']) {
+      strictEqual((await call('POST', path)).status, 401, path);
+      strictEqual((await call('POST', path, { 'X-Api-Key': 'right-ke' })).status, 401, path);
+      strictEqual((await call('POST', path, { 'x-api-key': 'right-key-and-more' })).status, 401, path);
+    }
+    delete process.env.REFRESH_API_KEY;
+    strictEqual((await call('POST', '/api/ad/refresh', { 'x-api-key': '' })).status, 401); // no key set: closed
+  });
+});
+
+describe('parseRssItems — a real XML parser', () => {
+  test('a tag with attributes, entities in and out of CDATA, markup flattened', () => {
+    const feed = `<?xml version="1.0"?><rss version="2.0"><channel><title>x</title>
+      <item><title type="html">IHSG &amp; Rupiah</title><link>https://a.test/1</link>
+        <description><![CDATA[<img src="x.jpg"/> Naik&nbsp;1,2% &#8212; asing\nmasuk]]></description>
+        <pubDate>Tue, 08 Dec 2026 10:00:00 +0700</pubDate></item>
+      <item><title>2026</title><link>https://a.test/2</link></item>
+    </channel></rss>`;
+    const items = parseRssItems(feed);
+    strictEqual(items.length, 2);
+    strictEqual(items[0].title, 'IHSG & Rupiah — Naik 1,2% — asing masuk');
+    strictEqual(items[0].pubDate.toISOString(), '2026-12-08T03:00:00.000Z');
+    strictEqual(items[1].title, '2026'); // stays text, not the number 2026
+  });
+  test('not a feed: no items, no throw', () => {
+    deepStrictEqual(parseRssItems('<html><body>403 Forbidden</body></html>'), []);
+    deepStrictEqual(parseRssItems('not xml at all <<<'), []);
+    deepStrictEqual(parseRssItems(''), []);
   });
 });

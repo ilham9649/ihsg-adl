@@ -40,8 +40,13 @@ export default defineConfig({
     // production while working in `npm run dev`. scripts/check-csp.mjs
     // fails the build if one slips through.
     build: { assetsInlineLimit: 0 },
-    ...(apiDir
-      ? { plugins: [savedApi] }
-      : { server: { proxy: { '/api': { target: 'https://finance.sulaksono.id', changeOrigin: true, secure: true } } } }),
+    // The pages import a few pure modules from the backend (backend/lib/dates.js,
+    // stats.js, batch.js), so both sides share one week convention and one set
+    // of statistics. The dev server serves only the project root unless told.
+    server: {
+      fs: { allow: [path.resolve('..')] },
+      ...(apiDir ? {} : { proxy: { '/api': { target: 'https://finance.sulaksono.id', changeOrigin: true, secure: true } } }),
+    },
+    ...(apiDir ? { plugins: [savedApi] } : {}),
   },
 });

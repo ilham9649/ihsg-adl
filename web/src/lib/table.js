@@ -6,14 +6,18 @@
 // names come straight from Yahoo.
 //
 //   const t = dataTable({ table, cols, sort: { key, dir }, pageSize, count, more, noun });
+//   dataTable({ table, groups: [{ head, cols }], … })   // headings in groups, over a second row
 //   t.render(rows)            // re-render, keeping the page the reader expanded to
 //   t.render(rows, { reset }) // back to the first page (a filter changed)
 //
 // Column: { key?, head, desc, get(row) → text, cls?(row) → class, num?: false,
 //           wide?: true, phone?: false (hidden on a phone), title?(row) → cell tooltip, sortValue?(row) }.
 //           A column with a key is sortable.
+// countText?(shown, all) → the count line, in place of "50 of 1,234 rows".
 
-export function dataTable({ table, cols, sort = null, pageSize = 50, count = null, more = null, noun = ['row', 'rows'] }) {
+export function dataTable({ table, cols, groups = null, sort = null, pageSize = 50, count = null, more = null, noun = ['row', 'rows'], countText = null }) {
+  // A group's first column carries a rule on its left, so the groups read apart.
+  if (groups) cols = groups.flatMap((g, gi) => g.cols.map((c, ci) => ({ ...c, groupStart: gi > 0 && ci === 0 })));
   let rows = [];
   let limit = pageSize;
   let sortKey = sort?.key ?? null;
@@ -24,6 +28,16 @@ export function dataTable({ table, cols, sort = null, pageSize = 50, count = nul
   const head = () => {
     const thead = table.tHead || table.createTHead();
     if (thead.rows.length) return;
+    if (groups) {
+      const row = thead.insertRow();
+      row.className = 'groups';
+      for (const g of groups) {
+        const th = document.createElement('th');
+        th.colSpan = g.cols.length;
+        th.textContent = g.head;
+        row.appendChild(th);
+      }
+    }
     const tr = thead.insertRow();
     for (const c of cols) {
       const th = document.createElement('th');
@@ -31,7 +45,8 @@ export function dataTable({ table, cols, sort = null, pageSize = 50, count = nul
       th.textContent = c.head;
       if (c.num !== false) th.classList.add('num');
       if (c.phone === false) th.classList.add('not-phone');
-      if (!c.key || !sort) { th.title = c.desc; th.style.cursor = 'help'; tr.appendChild(th); continue; }
+      if (c.groupStart) th.classList.add('group-start');
+      if (!c.key || !sort) { th.title = c.desc; th.classList.add('help'); tr.appendChild(th); continue; }
       th.title = `${c.desc} — click to sort`;
       th.dataset.key = c.key;
       th.tabIndex = 0;
@@ -73,6 +88,7 @@ export function dataTable({ table, cols, sort = null, pageSize = 50, count = nul
         if (c.num !== false) td.classList.add('num');
         if (c.wide) td.classList.add('td-wide');
         if (c.phone === false) td.classList.add('not-phone');
+        if (c.groupStart) td.classList.add('group-start');
         td.textContent = c.get(r);
         if (c.title) td.title = c.title(r);
         tr.appendChild(td);
@@ -90,7 +106,7 @@ export function dataTable({ table, cols, sort = null, pageSize = 50, count = nul
       more.textContent = `Show all ${plural(all.length)}`;
     }
     if (count) {
-      count.textContent = shown.length < all.length
+      count.textContent = countText ? countText(shown.length, all.length) : shown.length < all.length
         ? `${shown.length.toLocaleString('en-US')} of ${plural(all.length)}`
         : plural(all.length);
     }

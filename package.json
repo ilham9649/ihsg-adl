@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "zip": "cd backend && npm ci && zip -r ../function.zip .",
-    "test": "node --test backend/test.js"
+    "test": "npm --prefix backend test && npm --prefix web test"
   },
   "dependencies": {}
 }

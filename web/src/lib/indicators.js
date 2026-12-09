@@ -3,15 +3,16 @@
 // Shared by the Breadth & Momentum page (which charts them) and anything
 // else that reads the daily series.
 // ──────────────────────────────────────────────
+import { isoWeek } from '../../../backend/lib/dates.js';
 
 // Raw daily % Advancing is very noisy (each session is a fresh draw of ~950
 // stocks), so the breadth line is smoothed with a trailing moving average.
 // Computed over the FULL series (not the sliced range) so the visible window has
 // no warmup gap. Tune the window here.
+
 export const PCT_SMOOTH_WINDOW = 20;
 // Moving averages of % Advancing drawn on the breadth line (data field → window).
 export const PCT_MAS = { pctAdvancingMA: 20, pctAdvancingMA100: 100, pctAdvancingMA200: 200 };
-
 
 // Attach a trailing SMA of pctAdvancing for each window, computed over the FULL
 // series (so the visible range has no warmup gap). Uses whatever prior values
@@ -52,16 +53,8 @@ export function attachThrust(rows, span = 10, low = 40) {
   });
 }
 
-// ISO-week key for a YYYY-MM-DD date; and weekly OHLC bars of the IHSG index
-// (shared by the weekly index oscillators below).
-export function isoWeek(ds) {
-  const dt = new Date(ds + 'T00:00:00Z');
-  const day = (dt.getUTCDay() + 6) % 7;
-  const th = new Date(dt); th.setUTCDate(dt.getUTCDate() - day + 3);
-  const y = th.getUTCFullYear();
-  const w = Math.floor((th - new Date(Date.UTC(y, 0, 1))) / (7 * 864e5)) + 1;
-  return y + '-' + String(w).padStart(2, '0');
-}
+// Weekly OHLC bars of the IHSG index (shared by the weekly index oscillators
+// below), bucketed by the site's one week convention, isoWeek in backend/lib/dates.js.
 export function weeklyBars(rows) {
   const weeks = [], idx = {};
   for (const r of rows) {
@@ -129,7 +122,6 @@ export function attachShinohara(rows, period = 26) {
       ? parseFloat((r.shinWeak - r.shinStrong).toFixed(1)) : null;
   }
 }
-
 
 /** Every indicator the pages chart, attached to each daily row in place. */
 export function attachAll(rows) {
