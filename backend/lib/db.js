@@ -235,23 +235,27 @@ export async function getAllSentiment() {
 const MA200W_PREFIX = 'ma200w#';
 const MA200W_SNAPSHOT_KEY = '_ma200w_latest';
 
-export async function putMa200wDaily({ date, universeCount, pctNear, pctBelow }) {
-  await putItem({ date: `${MA200W_PREFIX}${date}`, day: date, universeCount, pctNear, pctBelow });
+// pctAboveW (share of the IHSG's weight above its line) is null on days the
+// backfill wrote: it had no index weights for them.
+export async function putMa200wDaily({ date, universeCount, pctNear, pctBelow, pctAboveW = null }) {
+  await putItem({ date: `${MA200W_PREFIX}${date}`, day: date, universeCount, pctNear, pctBelow, ...(pctAboveW != null ? { pctAboveW } : {}) });
 }
 
 export async function getAllMa200wDaily() {
   return (await scanPrefix(MA200W_PREFIX))
-    .map(item => ({ date: item.day, universeCount: item.universeCount, pctNear: item.pctNear, pctBelow: item.pctBelow }))
+    .map(item => ({ date: item.day, universeCount: item.universeCount, pctNear: item.pctNear, pctBelow: item.pctBelow, pctAboveW: item.pctAboveW ?? null }))
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 
-export async function putMa200wSnapshot(rows) {
-  await putItem({ date: MA200W_SNAPSHOT_KEY, updatedAt: now(), rows: JSON.stringify(rows) });
+// `ihsg`: the index against its own line, week by week since its first full
+// 200 weeks ([[date, close, line, pct]], ~700 rows, ~25KB), beside the rows.
+export async function putMa200wSnapshot(rows, ihsg = null) {
+  await putItem({ date: MA200W_SNAPSHOT_KEY, updatedAt: now(), rows: JSON.stringify(rows), ...(ihsg ? { ihsg: JSON.stringify(ihsg) } : {}) });
 }
 
 export async function getMa200wSnapshot() {
   const item = await getItem(MA200W_SNAPSHOT_KEY);
-  return { updatedAt: item?.updatedAt || null, rows: parsed(item, 'rows', []) };
+  return { updatedAt: item?.updatedAt || null, rows: parsed(item, 'rows', []), ihsg: parsed(item, 'ihsg', []) };
 }
 
 // ── Index movers ──

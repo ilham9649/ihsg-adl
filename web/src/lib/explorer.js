@@ -78,7 +78,11 @@ export const METRICS = {
 };
 
 /**
- * mount(svg, { onSelect, onHover }) → { draw(companies, opts), select(ticker), selected() }.
+ * mount(svg, { onSelect, onHover, metrics }) → { draw(companies, opts), select(ticker), selected() }.
+ * metrics: the measures it can place by, METRICS's shape (Valuation's by
+ * default; the Trend Line page brings its own). A measure with `from(c)` gets
+ * a trail: a thin line from that earlier figure to the dot, green when the
+ * dot moved right, red when left.
  * companies: [{ ticker, name, sector, weight, med: { pe, pb, dy }, …figures }].
  * opts: { metric, index: { pe, pb, dividendYield } (the IHSG's own figures),
  *         sector (fade the rest, draw its median), query,
@@ -87,9 +91,9 @@ export const METRICS = {
  *         range: { lo, hi } (the screen's bounds on this measure, in its
  *         units, either may be null: the sides they leave out are shaded) }.
  */
-export function mount(svg, { onSelect = () => {}, onHover = () => {} } = {}) {
-  const layers = { grid: svgEl('g'), lines: svgEl('g'), dots: svgEl('g', { class: 'bx-dots' }), labels: svgEl('g') };
-  svg.append(layers.grid, layers.lines, layers.dots, layers.labels);
+export function mount(svg, { onSelect = () => {}, onHover = () => {}, metrics = METRICS } = {}) {
+  const layers = { grid: svgEl('g'), lines: svgEl('g'), tails: svgEl('g', { class: 'bx-tails' }), dots: svgEl('g', { class: 'bx-dots' }), labels: svgEl('g') };
+  svg.append(layers.grid, layers.lines, layers.tails, layers.dots, layers.labels);
   const nodes = new Map();   // ticker → <circle>
   let state = null;          // last draw's inputs
   let placed = [];           // visible dots: { c, x, y, r }, left to right
@@ -106,7 +110,7 @@ export function mount(svg, { onSelect = () => {}, onHover = () => {} } = {}) {
     const plotL = edge, plotR = width - edge;
     const axisH = 46;                          // the scale along the top
     bounds = [plotL, plotR, axisH];
-    const metric = METRICS[opts.metric];
+    const metric = metrics[opts.metric];
     // Log scale, clamped: a company past an end that is still drawn (picked,
     // or searched for) sits on the end, hollow.
     const lnLo = Math.log(metric.lo), lnHi = Math.log(metric.hi);
@@ -158,6 +162,7 @@ export function mount(svg, { onSelect = () => {}, onHover = () => {} } = {}) {
 
     layers.grid.replaceChildren();
     layers.lines.replaceChildren();
+    layers.tails.replaceChildren();
     layers.labels.replaceChildren();
 
     // The scale along the top, its ticks a hairline down through the swarm.
@@ -221,6 +226,18 @@ export function mount(svg, { onSelect = () => {}, onHover = () => {} } = {}) {
       const t = svgEl('text', { x: 0, y: foot, class: 'bx-sub' });
       t.textContent = 'Not on this scale: ' + [...missing].map(([w, n]) => `${n} ${w}`).join(' · ');
       layers.lines.appendChild(t);
+    }
+
+    // Trails: where each dot was (`from`), to where it is. Under the dots,
+    // faint, and only past a few pixels: a stock that barely moved has none.
+    if (metric.from) {
+      for (const d of placed) {
+        const v0 = metric.from(d.c);
+        if (!(v0 > 0)) continue;
+        const x0 = xOf(v0);
+        if (Math.abs(x0 - d.x) < d.r + 2) continue;
+        layers.tails.appendChild(svgEl('line', { x1: x0, x2: d.x, y1: d.y, y2: d.y, class: `bx-tail ${x0 < d.x ? 'up' : 'down'}${d.dim ? ' dim' : ''}` }));
+      }
     }
 
     // Dots: one per company for the page's life, moved rather than redrawn.

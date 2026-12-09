@@ -566,12 +566,5 @@ p { text-wrap: pretty; }
 .tiles.single { grid-template-columns: 1fr; align-content: center; }
 .tiles.single .tile { border-bottom: 0; }
 .day-line { margin: 10px 0 0; max-width: 60ch; font: 400 1.3rem/1.4 var(--display); }
-/* Trend Line's histogram and its HTML axis. */
-.hist { display: block; width: 100%; height: 220px; touch-action: pan-y; }
-.hist-axis { position: relative; height: 1.6rem; font: 500 .7rem/1 var(--mono); color: var(--ink-soft); }
-.hist-tick { position: absolute; top: 6px; transform: translateX(-50%); }
-.hist-tick.at-start { transform: none; }
-.hist-tick.at-end { transform: translateX(-100%); }
-.table-tools.spaced { margin-top: 14px; }
 .figure-dek.flush { margin: 0; }
 figure.bare { margin: 0; }

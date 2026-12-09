@@ -1,0 +1,43 @@
+/* ══════════════════════════════════════════════════════════════════
+   Trend Line (ma200w.astro). The dot chart and its card are shared
+   (explorer.css); this is what only this page has.
+   ══════════════════════════════════════════════════════════════════ */
+
+/* No sticky toolbar: Fig. II's controls sit in the figure, like Valuation's. */
+:root { --toolbar-h: 0px; }
+
+/* The hero's record low and high: the figure, then the month under it. */
+.hero-when { display: block; margin-top: 2px; font: 500 .72rem/1.2 var(--mono); color: var(--ink-faint); }
+
+/* Fig. I: two panes on one date axis, each named above it. */
+.pane-title {
+  margin: 14px 0 4px; font: 600 .68rem/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase;
+  color: var(--ink-soft);
+}
+.pane-title + .chart { margin-top: 0; }
+
+/* The stock's last half year in its card: distance from the line, the line
+   a dashed rule. */
+.cc-trail { display: block; width: 100%; max-width: 180px; height: 44px; margin: 2px 0 2px; overflow: visible; }
+.cc-trail-line { stroke: var(--ink-faint); stroke-dasharray: 3 3; stroke-width: 1; }
+.cc-trail-path { fill: none; stroke-width: 1.75; stroke-linejoin: round; stroke-linecap: round; }
+.cc-trail-path.up, .cc-trail-dot.up { stroke: var(--up); }
+.cc-trail-path.down, .cc-trail-dot.down { stroke: var(--down); }
+.cc-trail-dot.up { fill: var(--up); }
+.cc-trail-dot.down { fill: var(--down); }
+
+/* Tab. A: who crossed, up and down side by side. */
+.cross-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 36px; }
+.cross-head { margin: 0 0 10px; font: 600 1.05rem/1.2 var(--display); }
+.cross-head span { font: 500 .78rem var(--mono); color: var(--ink-faint); }
+.cross-head.up { color: var(--up); }
+.cross-head.down { color: var(--down); }
+#up-table tbody tr, #down-table tbody tr, #data-table tbody tr { cursor: pointer; }
+
+@media (max-width: 960px) {
+  .cross-grid { grid-template-columns: 1fr; gap: 26px; }
+}
+/* Four filters on a phone: two even rows, not three and a stray. */
+@media (max-width: 720px) {
+  #band { display: grid; grid-template-columns: repeat(2, 1fr); }
+}
