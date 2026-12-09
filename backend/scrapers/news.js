@@ -22,44 +22,36 @@
 // over the past year (roughly monthly, not daily) — far too sparse for a
 // meaningful "one point per trading day" series, so no backfill is done; the
 // trend line starts thin from first deploy and grows one point per day.
+
+import { XMLParser } from 'fast-xml-parser';
+import { decodeHTML } from 'entities';
+import { wibDateString } from '../lib/dates.js';
+
 const RSS_SOURCES = [
   'https://www.cnbcindonesia.com/market/rss',
   'https://investasi.kontan.co.id/rss',
   'https://finance.detik.com/rss',
 ];
 
-// Named entities plus generic numeric refs (&#8217; / &#x2019;) — a regex parser
-// that only handles a fixed named-entity table diverges from what a real XML
-// parser decodes, which is exactly the kind of gap a crafted feed item can use
-// to smuggle content past it undecoded.
-// The XML set (amp/lt/gt/quot/apos) plus the handful of HTML entities these
-// CMS-rendered <description> fields actually emit (nbsp shows up constantly).
-const ENTITIES = {
-  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'",
-  nbsp: ' ', mdash: '—', ndash: '–', hellip: '…',
-  lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”',
-};
-function decodeEntities(s) {
-  return s.replace(/&(#x?[0-9a-fA-F]+|\w+);/g, (m, e) => {
-    if (e[0] !== '#') return ENTITIES[e] ?? m;
-    const code = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
-    return Number.isFinite(code) ? String.fromCodePoint(code) : m;
-  });
-}
+// Parsing: fast-xml-parser reads the feed as XML (CDATA, nesting, attributes and
+// the XML entities handled as a real parser does, not by pattern), and the
+// `entities` package decodes the HTML entities the CMS leaves inside
+// <description> (&nbsp;, &#8217;…), which XML rightly leaves alone in CDATA.
+const xml = new XMLParser({
+  ignoreAttributes: true,
+  parseTagValue: false,     // a headline that looks like a number stays text
+  trimValues: true,
+  isArray: name => name === 'item',
+});
 
-function extractTag(block, tag) {
-  const m = block.match(new RegExp(`<${tag}>([\\s\\S]*?)<\\/${tag}>`));
-  if (!m) return '';
-  const raw = m[1].match(/^<!\[CDATA\[([\s\S]*)\]\]>$/);
-  // Collapse embedded newlines/control chars: titles feed straight into a
-  // numbered list in the sentiment LLM prompt, and a raw newline there would
-  // let one crafted headline masquerade as extra list entries. <description>
-  // carries a leading <img .../> in all three feeds, so markup is stripped
-  // here too rather than in a description-only path.
-  return decodeEntities((raw ? raw[1] : m[1]))
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+// A tag's text, whatever shape the parser gave it (a string, or an object
+// when the feed put raw markup in it), as one line of plain text. Newlines and
+// markup are flattened: titles feed straight into a numbered list in the
+// sentiment prompt, and a raw newline there would let one crafted headline pass
+// for extra entries. <description> carries a leading <img/> in all three feeds.
+function plainText(value) {
+  const raw = typeof value === 'string' ? value : value?.['#text'] ?? '';
+  return decodeHTML(String(raw).replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
 }
 
 function parseDate(raw) {
@@ -67,23 +59,24 @@ function parseDate(raw) {
   return d && !isNaN(d) ? d : null;
 }
 
-/** Pure parser (exported for tests) — title/link/pubDate out of an RSS <item> list.
+/** Pure parser (exported for tests) — title/link/pubDate out of an RSS feed.
  * All three feeds also carry a one-sentence <description> (the publisher's own
  * summary, not the full article body) — folded into `title` as "title —
  * description" so a bare headline like "IHSG Turun 1,59%" gets the magnitude/
  * cause context needed to judge how material the move actually is, without a
  * second field for every downstream consumer (mergeHeadlines, the LLM prompt)
- * to know about. */
-export function parseRssItems(xml) {
-  const blocks = xml.match(/<item>[\s\S]*?<\/item>/g) || [];
-  return blocks
-    .map(b => {
-      const title = extractTag(b, 'title');
-      const description = extractTag(b, 'description');
+ * to know about. Not a feed (an error page, markup that won't parse): no items. */
+export function parseRssItems(feed) {
+  let doc;
+  try { doc = xml.parse(feed); } catch { return []; }
+  return (doc?.rss?.channel?.item || [])
+    .map(item => {
+      const title = plainText(item.title);
+      const description = plainText(item.description);
       return {
         title: description ? `${title} — ${description}` : title,
-        link: extractTag(b, 'link'),
-        pubDate: parseDate(extractTag(b, 'pubDate')),
+        link: plainText(item.link),
+        pubDate: parseDate(plainText(item.pubDate)),
       };
     })
     .filter(h => h.title);
@@ -130,12 +123,6 @@ export async function fetchHeadlines() {
   if (lists.length === 0) throw new Error('All news sources failed');
 
   return mergeHeadlines(lists);
-}
-
-// Indonesia runs a single WIB (UTC+7) timezone with no DST, so a fixed offset
-// is all a "trading day" boundary needs — no timezone library required.
-export function wibDateString(d = new Date()) {
-  return new Date(d.getTime() + 7 * 3600 * 1000).toISOString().slice(0, 10);
 }
 
 export function filterToday(headlines, today = wibDateString()) {

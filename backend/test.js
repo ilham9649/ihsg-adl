@@ -9,7 +9,7 @@ import { test, describe } from 'node:test';
 import { buildDailyCounts, computeSeries, isStaleComparison, parseChart } from './scrapers/yahoo.js';
 import { FALLBACK_TICKERS, IDX_TICKERS, DELISTED_TICKERS, getAllTickers } from './lib/tickers.js';
 import { dcfPerShare, residualIncomePerShare, isFinancial, median, trailingTwelveMonths, mostRecent, DISCOUNT_RATE, TERMINAL_GROWTH, perShareBasics, sectorMultiples, attachSectorValues, MIN_PEERS, revenueSeries, indexValuation, mergeIndexHistory, parseFundamentals } from './scrapers/valuation.js';
-import { parseRssItems, mergeHeadlines, wibDateString, filterToday } from './scrapers/news.js';
+import { parseRssItems, mergeHeadlines, filterToday } from './scrapers/news.js';
 import { parseScoreResponse, buildPrompt, MAX_EVENTS } from './scrapers/sentiment.js';
 import { weeklyCloses, ma200wSnapshot, summarizeMa200w } from './scrapers/ma200w.js';
 import { valueOn, capWeights, computeMovers, moversHistoryStart, aggregateMovers, aggregateSession, parseRange, monthsSpanned } from './scrapers/movers.js';
@@ -1680,7 +1680,7 @@ describe('parseFundamentals — the currency a company files in now', () => {
 
 // ── Shared helpers (lib/dates.js, lib/stats.js, lib/batch.js) ──
 // The pages import these too (isoWeek, mean, ema), so a change here moves both sides.
-import { addDays, daysBetween, isIsoDate, monthBefore, monthsSpanned as spanMonths, isoWeek, wibDateString as jakartaDay } from './lib/dates.js';
+import { addDays, daysBetween, isIsoDate, monthBefore, monthsSpanned as spanMonths, isoWeek, wibDateString } from './lib/dates.js';
 import { mean, sd, median as middle, percentile as pctile, ema } from './lib/stats.js';
 import { forEachBatch } from './lib/batch.js';
 
@@ -1711,8 +1711,8 @@ describe('dates — calendar days in UTC', () => {
     strictEqual(isoWeek('2026-11-09'), isoWeek('2026-11-13')); // Monday and Friday share a week
   });
   test('the Jakarta day rolls over at 17:00 UTC', () => {
-    strictEqual(jakartaDay(new Date('2026-11-12T16:59:00Z')), '2026-11-12');
-    strictEqual(jakartaDay(new Date('2026-11-12T17:00:00Z')), '2026-11-13');
+    strictEqual(wibDateString(new Date('2026-11-12T16:59:00Z')), '2026-11-12');
+    strictEqual(wibDateString(new Date('2026-11-12T17:00:00Z')), '2026-11-13');
   });
 });
 
@@ -1816,5 +1816,26 @@ describe('db — round trips through the DocumentClient', () => {
     strictEqual(await db.acquireRefreshLock(), false);
     await db.releaseRefreshLock();
     strictEqual(await db.acquireRefreshLock(), true);
+  });
+});
+
+describe('parseRssItems — a real XML parser', () => {
+  test('a tag with attributes, entities in and out of CDATA, markup flattened', () => {
+    const feed = `<?xml version="1.0"?><rss version="2.0"><channel><title>x</title>
+      <item><title type="html">IHSG &amp; Rupiah</title><link>https://a.test/1</link>
+        <description><![CDATA[<img src="x.jpg"/> Naik&nbsp;1,2% &#8212; asing\nmasuk]]></description>
+        <pubDate>Tue, 08 Dec 2026 10:00:00 +0700</pubDate></item>
+      <item><title>2026</title><link>https://a.test/2</link></item>
+    </channel></rss>`;
+    const items = parseRssItems(feed);
+    strictEqual(items.length, 2);
+    strictEqual(items[0].title, 'IHSG & Rupiah — Naik 1,2% — asing masuk');
+    strictEqual(items[0].pubDate.toISOString(), '2026-12-08T03:00:00.000Z');
+    strictEqual(items[1].title, '2026'); // stays text, not the number 2026
+  });
+  test('not a feed: no items, no throw', () => {
+    deepStrictEqual(parseRssItems('<html><body>403 Forbidden</body></html>'), []);
+    deepStrictEqual(parseRssItems('not xml at all <<<'), []);
+    deepStrictEqual(parseRssItems(''), []);
   });
 });

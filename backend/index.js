@@ -5,7 +5,8 @@
 import { getAllTickers, IDX_TICKERS } from './lib/tickers.js';
 import { fetchChart, fetchQuotes, computeSeries, isStaleComparison } from './scrapers/yahoo.js';
 import { buildValuations, fetchShareCounts, indexValuation, mergeIndexHistory } from './scrapers/valuation.js';
-import { fetchHeadlines, filterToday, wibDateString } from './scrapers/news.js';
+import { fetchHeadlines, filterToday } from './scrapers/news.js';
+import { wibDateString } from './lib/dates.js';
 import { scoreSentiment } from './scrapers/sentiment.js';
 import { ma200wSnapshot, summarizeMa200w } from './scrapers/ma200w.js';
 import { computeMovers, moversHistoryStart, BASELINE_FLOATS, aggregateMovers, aggregateSession, parseRange, monthsSpanned, MOVERS_SESSIONS } from './scrapers/movers.js';
