@@ -7,7 +7,7 @@
     "build": "astro build && node scripts/check-csp.mjs",
     "preview": "astro preview",
     "og": "node scripts/og-images.mjs",
-    "test": "node --test test/"
+    "test": "node --test test/*.test.js"
   },
   "dependencies": {
     "astro": "5.18.2",
