@@ -66,7 +66,8 @@ function renderIndex(ix, history) {
   }
 
   // History, once there is any: [date, close, pe, pb, worthRatio], oldest first.
-  if (history.length > 1) {
+  // Two or three sessions draw a stray diagonal stroke, not a trend.
+  if (history.length >= 5) {
     const recent = history.slice(-120);
     // Dearer or cheaper is neither good nor bad: the multiple's line is ink.
     // Worth over price is green above 1, where the estimate exceeds the price.
@@ -278,19 +279,38 @@ const table = dataTable({
   count: $('row-count'), more: $('row-more'), noun: ['company', 'companies'],
 });
 
-// ── The screen: a ceiling on P/E and P/BV, a floor on yield and on how far
-// the DCF value sits above the price. A company without the figure fails
-// that line (a loss-maker has no P/E under 10). '' is any. ──
+// ── The screen: a lowest and a highest the reader types for each figure,
+// either or both. A company without the figure fails that line (a
+// loss-maker has no P/E); one that pays nothing has a yield of 0. Inputs are
+// in the figure's own units, yield and DCF in percent (`scale`). `chart`
+// turns a figure into the chart's x for this measure, and `flips` says it
+// runs the other way (the DCF scale is price over DCF value). ──
 const SCREENS = {
-  pe: { pass: (c, t) => c.pe > 0 && c.pe <= t, cut: t => ({ v: t, side: 'right' }) },
-  pb: { pass: (c, t) => c.pb > 0 && c.pb <= t, cut: t => ({ v: t, side: 'right' }) },
-  dy: { pass: (c, t) => c.dy > 0 && c.dy >= t, cut: t => ({ v: t, side: 'left' }) },
-  // The chart's DCF scale is price over DCF value: a gap of t or more is a
-  // ratio of 1 / (1 + t) or less.
-  worth: { pass: (c, t) => c.fairValue > 0 && c.gap >= t, cut: t => ({ v: 1 / (1 + t), side: 'right' }) },
+  pe: { value: c => (c.pe > 0 ? c.pe : null), scale: 1 },
+  pb: { value: c => (c.pb > 0 ? c.pb : null), scale: 1 },
+  dy: { value: c => c.dy ?? null, scale: 100 },
+  worth: { value: c => (c.fairValue != null ? c.gap : null), scale: 100, chart: g => (g > -1 ? 1 / (1 + g) : null), flips: true },
 };
-const screenEls = Object.fromEntries(Object.keys(SCREENS).map(k => [k, $('screen-' + k)]));
-const screen = () => Object.entries(screenEls).filter(([, el]) => el.value !== '').map(([k, el]) => [k, Number(el.value)]);
+const screenEls = Object.fromEntries(Object.keys(SCREENS).map(k => [k, [$(`screen-${k}-min`), $(`screen-${k}-max`)]]));
+const typed = el => (el.value.trim() === '' || !Number.isFinite(el.valueAsNumber) ? null : el.valueAsNumber);
+// [key, lo, hi] for every figure with a bound, in the figure's own units.
+const screen = () => Object.entries(screenEls).map(([k, [a, b]]) => {
+  const s = SCREENS[k].scale;
+  const lo = typed(a), hi = typed(b);
+  return [k, lo == null ? null : lo / s, hi == null ? null : hi / s];
+}).filter(([, lo, hi]) => lo != null || hi != null);
+const within = (v, lo, hi) => v != null && (lo == null || v >= lo) && (hi == null || v <= hi);
+// The bounds on the measure the chart shows, as the side of its scale each
+// leaves out.
+function shade(limits) {
+  const own = limits.find(([k]) => k === metric);
+  if (!own) return null;
+  const { chart = v => v, flips } = SCREENS[metric];
+  let [, lo, hi] = own;
+  lo = lo == null ? null : chart(lo);
+  hi = hi == null ? null : chart(hi);
+  return flips ? { lo: hi, hi: lo } : { lo, hi };
+}
 
 let sectorOrder = [];
 function applyFilters() {
@@ -299,16 +319,15 @@ function applyFilters() {
   const all = universe === 'all';
   const limits = screen();
   const found = r => !query || r.ticker.toLowerCase().includes(query) || (r.name || '').toLowerCase().includes(query);
-  const passes = r => limits.every(([k, t]) => SCREENS[k].pass(r, t));
+  const passes = r => limits.every(([k, lo, hi]) => within(SCREENS[k].value(r), lo, hi));
   // The table lists what the chart shows: members (or the whole listing),
   // the sector picked, the screen; a search reaches past the index.
   const inView = r => (all || r.weight != null || (query && found(r))) && (!sector || r.sector === sector);
   table.render(companies.filter(r => inView(r) && found(r) && passes(r)), { reset: true });
-  const own = limits.find(([k]) => k === metric);
   explorer.draw(companies, {
     metric, index: indexFigures, sector, query, all,
     pass: limits.length ? passes : null,
-    cut: own ? SCREENS[metric].cut(own[1]) : null,
+    range: shade(limits),
   });
   // How many pass, out of the companies in view.
   const pool = companies.filter(r => (all || r.weight != null) && (!sector || r.sector === sector));
@@ -413,9 +432,10 @@ for (const b of document.querySelectorAll('#universe button')) b.addEventListene
   applyFilters();
 });
 $('sector-select').addEventListener('change', applyFilters);
-for (const el of Object.values(screenEls)) el.addEventListener('change', applyFilters);
+const typedFilters = debounce(applyFilters, 250);
+for (const el of Object.values(screenEls).flat()) el.addEventListener('input', typedFilters);
 $('screen-clear').addEventListener('click', () => {
-  for (const el of Object.values(screenEls)) el.value = '';
+  for (const el of Object.values(screenEls).flat()) el.value = '';
   $('sector-select').value = '';
   applyFilters();
 });

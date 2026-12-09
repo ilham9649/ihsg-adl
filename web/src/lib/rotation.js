@@ -95,16 +95,20 @@ export function renderRotation(svg, series, { width = 1000, height = 560, onHove
   const all = series.flatMap(s => s.points);
   // Symmetric about 100 on each axis, so the quadrants are equal and centred.
   // Scaled to the 90th percentile of distance from 100, so one outlying
-  // sector can't squeeze the rest into the middle; anything past it is drawn
-  // at the edge (the readout still gives its true figures).
+  // sector can't squeeze the rest into the middle. Every head fits; a tail
+  // week past the scale runs out of the plot at the edge (clipped there),
+  // rather than being pinned to the frame, where it read as a stray border.
   const p90 = vals => { const v = vals.slice().sort((a, b) => a - b); return v[Math.floor(v.length * 0.9)] || 0; };
   const heads = series.map(s => s.points[s.points.length - 1]);
   const spanX = Math.max(1, p90(all.map(p => Math.abs(p.ratio - 100))), ...heads.map(p => Math.abs(p.ratio - 100))) * 1.12;
   const spanY = Math.max(0.3, p90(all.map(p => Math.abs(p.mom - 100))), ...heads.map(p => Math.abs(p.mom - 100))) * 1.12;
   const pad = 36;
-  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
-  const x = v => clamp(pad + (v - (100 - spanX)) / (2 * spanX) * (width - 2 * pad), pad, width - pad);
-  const y = v => clamp(height - pad - (v - (100 - spanY)) / (2 * spanY) * (height - 2 * pad), pad, height - pad);
+  const x = v => pad + (v - (100 - spanX)) / (2 * spanX) * (width - 2 * pad);
+  const y = v => height - pad - (v - (100 - spanY)) / (2 * spanY) * (height - 2 * pad);
+  const inside = ([px, py]) => px >= pad && px <= width - pad && py >= pad && py <= height - pad;
+  const clip = svgEl('clipPath', { id: 'rot-clip' });
+  clip.appendChild(svgEl('rect', { x: pad, y: pad, width: width - 2 * pad, height: height - 2 * pad }));
+  svg.appendChild(clip);
   const cx = x(100), cy = y(100);
 
   const quads = [
@@ -137,8 +141,8 @@ export function renderRotation(svg, series, { width = 1000, height = 560, onHove
     const color = colorOf(s.sector);
     const g = svgEl('g', { class: 'rot-series' });
     const pts = s.points.map(p => [x(p.ratio), y(p.mom)]);
-    g.appendChild(svgEl('polyline', { points: pts.map(p => p.join(',')).join(' '), stroke: color, class: 'rot-tail' }));
-    pts.slice(0, -1).forEach(([px, py], i) => g.appendChild(svgEl('circle', { cx: px, cy: py, r: 2 + i * 0.4, fill: color, opacity: .5 })));
+    g.appendChild(svgEl('polyline', { points: pts.map(p => p.join(',')).join(' '), stroke: color, class: 'rot-tail', 'clip-path': 'url(#rot-clip)' }));
+    pts.slice(0, -1).forEach((p, i) => { if (inside(p)) g.appendChild(svgEl('circle', { cx: p[0], cy: p[1], r: 2 + i * 0.4, fill: color, opacity: .5 })); });
     const [hx, hy] = pts[pts.length - 1];
     g.appendChild(svgEl('circle', { cx: hx, cy: hy, r: 6, fill: color, class: 'rot-head' }));
     // Label only where it fits: the legend below names every sector.

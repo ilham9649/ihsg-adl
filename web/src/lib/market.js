@@ -130,7 +130,8 @@ function renderHero() {
   setText('hero-range-label', "Day's range");
   setText('hero-range', row.ihsgLow != null ? `${fmtIdx(row.ihsgLow)} – ${fmtIdx(row.ihsgHigh)}` : '—');
   setText('hero-volume-label', 'Volume');
-  setText('hero-volume', !(row.ihsgVolume > 0) ? '—'
+  // Yahoo often reports the index's volume only the day after.
+  setText('hero-volume', !(row.ihsgVolume > 0) ? 'Not reported yet'
     : volume(row.ihsgVolume) + (row.ihsgVolumeAvg20 > 0 ? ` · ${(row.ihsgVolume / row.ihsgVolumeAvg20).toFixed(2)}× 20-day avg` : ''));
   setText('hero-pctadv-label', '% Advancing');
   setText('hero-pctadv', row.pctAdvancing != null ? row.pctAdvancing.toFixed(1) + '%' : '—');

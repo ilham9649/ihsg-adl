@@ -24,7 +24,7 @@
 // row's index on all of them.
 // ──────────────────────────────────────────────
 import {
-  createChart, LineSeries, BaselineSeries, CandlestickSeries, HistogramSeries,
+  createChart, LineSeries, BaselineSeries, CandlestickSeries, HistogramSeries, TickMarkType,
   ColorType, CrosshairMode, LineStyle,
 } from 'lightweight-charts';
 import { UP, DOWN, INK, INK_FAINT, GOLD, SURFACE, RULE, alpha } from './palette.js';
@@ -38,6 +38,18 @@ const DOTS = alpha(INK, 0.2);
 const isoDate = t => (typeof t === 'string' ? t
   : typeof t === 'object' && t ? `${t.year}-${String(t.month).padStart(2, '0')}-${String(t.day).padStart(2, '0')}`
     : new Date(t * 1000).toISOString().slice(0, 10));
+
+// Date axis labels. The library's default writes a day-of-month tick as a
+// bare number, so a year read "Mar · 2 · May · 4 · Jul" (2 April, 4 June)
+// and looked like a typo; a day tick now names its month.
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sept', 'Oct', 'Nov', 'Dec'];
+function tickLabel(t, type) {
+  const [y, m, d] = isoDate(t).split('-').map(Number);
+  if (type === TickMarkType.Year) return String(y);
+  if (type === TickMarkType.Month) return MONTHS[m - 1];
+  if (type === TickMarkType.DayOfMonth) return `${d} ${MONTHS[m - 1]}`;
+  return null;   // intraday: the library's own
+}
 
 /** Axis labels: compact past a thousand, else `decimals` places. */
 export function axisNumber(v, decimals = 0) {
@@ -58,6 +70,7 @@ function chartOptions() {
     timeScale: {
       borderColor: RULE, fixLeftEdge: true, fixRightEdge: true,
       lockVisibleTimeRangeOnResize: true, minBarSpacing: 0.01, rightOffset: 0,
+      tickMarkFormatter: tickLabel,
     },
     crosshair: {
       mode: CrosshairMode.Normal,

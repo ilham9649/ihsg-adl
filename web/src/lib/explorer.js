@@ -84,8 +84,8 @@ export const METRICS = {
  *         sector (fade the rest, draw its median), query,
  *         all (the whole listing, not only IHSG members),
  *         pass (c → false fades a company the screen leaves out),
- *         cut: { v, side: 'left' | 'right' } (the screen's limit on this
- *         measure, shaded on the side it leaves out) }.
+ *         range: { lo, hi } (the screen's bounds on this measure, in its
+ *         units, either may be null: the sides they leave out are shaded) }.
  */
 export function mount(svg, { onSelect = () => {}, onHover = () => {} } = {}) {
   const layers = { grid: svgEl('g'), lines: svgEl('g'), dots: svgEl('g', { class: 'bx-dots' }), labels: svgEl('g') };
@@ -171,14 +171,14 @@ export function mount(svg, { onSelect = () => {}, onHover = () => {} } = {}) {
       layers.grid.appendChild(t);
     }
     layers.grid.appendChild(svgEl('line', { x1: 0, x2: width, y1: bottom, y2: bottom, class: 'bx-rule' }));
-    // The screen's limit on this measure: the side it leaves out, shaded.
-    const cut = opts.cut;
-    if (cut && cut.v > 0) {
-      const xc = xOf(cut.v);
-      const [a, b] = cut.side === 'right' ? [xc, plotR] : [plotL, xc];
+    // The screen's bounds on this measure: the sides they leave out, shaded.
+    const shadeOut = (a, b, edge) => {
       if (b > a) layers.grid.appendChild(svgEl('rect', { x: a, y: axisH - 4, width: b - a, height: bottom - axisH + 4, class: 'bx-cut' }));
-      layers.grid.appendChild(svgEl('line', { x1: xc, x2: xc, y1: axisH - 4, y2: bottom, class: 'bx-cut-edge' }));
-    }
+      if (edge > plotL && edge < plotR) layers.grid.appendChild(svgEl('line', { x1: edge, x2: edge, y1: axisH - 4, y2: bottom, class: 'bx-cut-edge' }));
+    };
+    const range = opts.range;
+    if (range?.lo > 0) { const x = xOf(range.lo); shadeOut(plotL, x, x); }
+    if (range?.hi > 0) { const x = xOf(range.hi); shadeOut(x, plotR, x); }
     const ends = [[metric.ends[0], plotL, 'start'], [metric.ends[1], plotR, 'end']];
     for (const [text, x, a] of ends) {
       const t = svgEl('text', { x, y: 12, class: 'bx-end', 'text-anchor': a });
