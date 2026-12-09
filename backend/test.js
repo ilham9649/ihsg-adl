@@ -1741,3 +1741,80 @@ describe('batch', () => {
     deepStrictEqual(seen, [[0, [1, 2]], [2, [3, 4]], [4, [5]]]);
   });
 });
+
+// ── lib/db.js against an in-memory DynamoDB (fixtures/fake-dynamodb.js) ──
+// The real SDK and wire protocol, no AWS: what goes in comes back out, a scan
+// reads every page, and writes DynamoDB hands back unprocessed are retried.
+import { startFakeDynamo, useFakeDynamo } from './fixtures/fake-dynamodb.js';
+import { before, after } from 'node:test';
+
+describe('db — round trips through the DocumentClient', () => {
+  let fake, db;
+  before(async () => {
+    fake = await startFakeDynamo({ pageSize: 5 }); // small pages: every scan below pages
+    useFakeDynamo(fake.url);
+    db = await import('./lib/db.js');
+  });
+  after(() => fake.close());
+
+  const day = i => ({
+    date: `2026-10-${String(i + 1).padStart(2, '0')}`, advances: 300 + i, declines: 200, unchanged: 100,
+    spread: 100 + i, ratio: 1.5, adLine: i, mcClellan: -3.25, pctAdvancing: 60, ihsg: 7000, ihsgVolume: null,
+  });
+
+  test('the breadth series comes back whole, in date order, across scan pages', async () => {
+    fake.items.clear();
+    await db.batchPutData([...Array(23).keys()].map(day).reverse());
+    await db.putValuation([{ ticker: 'BBCA' }], 1); // not a daily row: never in the series
+    const rows = await db.getAllData();
+    strictEqual(rows.length, 23);
+    strictEqual(rows[0].date, '2026-10-01');
+    strictEqual(rows[22].advances, 322);
+    strictEqual(rows[0].ihsgVolume, null); // a missing field reads back as null
+    strictEqual(rows[0].ihsgOpen, null);
+  });
+
+  test('writes handed back as unprocessed are retried, not lost', async () => {
+    fake.items.clear();
+    fake.state.unprocessedOnce = 4;
+    fake.state.batchCalls = 0;
+    await db.batchPutData([...Array(10).keys()].map(day));
+    strictEqual((await db.getAllData()).length, 10);
+    strictEqual(fake.state.batchCalls, 2); // the first batch, then its four retried
+    fake.state.unprocessedOnce = 3;
+    await db.deleteDates(['2026-10-01', '2026-10-02', '2026-10-03', '2026-10-04']);
+    strictEqual((await db.getAllData()).length, 6);
+  });
+
+  test('a prefix scan finds only its own items', async () => {
+    fake.items.clear();
+    for (const d of ['2026-12-05', '2026-12-08', '2026-12-07']) {
+      await db.putSentiment({ date: d, score: 10, label: 'neutral', summary: '', headlineCount: 9, method: 'beyond-tape', events: [{ event: d }] });
+    }
+    await db.putMa200wDaily({ date: '2026-12-08', universeCount: 800, pctNear: 12, pctBelow: 60 });
+    const sentiment = await db.getAllSentiment();
+    deepStrictEqual(sentiment.map(s => s.date), ['2026-12-05', '2026-12-07', '2026-12-08']);
+    deepStrictEqual(sentiment[2].events, [{ event: '2026-12-08' }]);
+    deepStrictEqual(await db.getAllMa200wDaily(), [{ date: '2026-12-08', universeCount: 800, pctNear: 12, pctBelow: 60 }]);
+  });
+
+  test('whole-collection items read back as written, and as empty before the first write', async () => {
+    fake.items.clear();
+    deepStrictEqual(await db.getValuation(), { updatedAt: null, attempted: 0, rows: [], multiples: null });
+    deepStrictEqual(await db.getSectors(), {});
+    await db.putValuation([{ ticker: 'BBCA', fairValue: 1 }], 957, { rows: [], sectors: {} });
+    const v = await db.getValuation();
+    strictEqual(v.attempted, 957);
+    deepStrictEqual(v.rows, [{ ticker: 'BBCA', fairValue: 1 }]);
+    await db.putSectors({ BBCA: 'Financial Services' });
+    strictEqual(await db.putSectors({ TLKM: 'Communication Services' }), 2); // merged, never shrunk
+  });
+
+  test('a lock is held until released', async () => {
+    fake.items.clear();
+    strictEqual(await db.acquireRefreshLock(), true);
+    strictEqual(await db.acquireRefreshLock(), false);
+    await db.releaseRefreshLock();
+    strictEqual(await db.acquireRefreshLock(), true);
+  });
+});
