@@ -10,7 +10,9 @@
 //   t.render(rows)            // re-render, keeping the page the reader expanded to
 //   t.render(rows, { reset }) // back to the first page (a filter changed)
 //
-// Column: { key?, head, desc, get(row) → text, cls?(row) → class, num?: false,
+// Column: { key?, head, desc, get(row) → text, node?(row) → DOM node (in place of
+//           get, for a cell that holds links: built with DOM calls, never markup),
+//           cls?(row) → class, num?: false,
 //           wide?: true, phone?: false (hidden on a phone), title?(row) → cell tooltip, sortValue?(row) }.
 //           A column with a key is sortable.
 // countText?(shown, all) → the count line, in place of "50 of 1,234 rows".
@@ -89,7 +91,8 @@ export function dataTable({ table, cols, groups = null, sort = null, pageSize = 
         if (c.wide) td.classList.add('td-wide');
         if (c.phone === false) td.classList.add('not-phone');
         if (c.groupStart) td.classList.add('group-start');
-        td.textContent = c.get(r);
+        if (c.node) td.append(c.node(r));
+        else td.textContent = c.get(r);
         if (c.title) td.title = c.title(r);
         tr.appendChild(td);
       }

@@ -1,0 +1,58 @@
+/* The Public Expose page: one long table of filings, and the PDF links in it. */
+.ex-n { margin-left: 4px; color: var(--ink-faint); }
+.ex-list .figure-head .table-count { margin-left: auto; }
+
+/* One company asked for by its code: its name and span above its filings. */
+.ex-focus { margin: 0 0 14px; font: 500 .84rem/1.5 var(--mono); color: var(--ink-soft); }
+.ex-focus b { color: var(--ink); font-weight: 600; }
+.ex-back { color: var(--ink); text-underline-offset: 3px; }
+
+/* A code is a link to the company's own filings: ink, underlined lightly. */
+.ex-code {
+  color: var(--ink); font-weight: 600; text-decoration: underline;
+  text-decoration-color: var(--rule); text-underline-offset: 4px;
+}
+.ex-code:hover, .ex-code:focus-visible { text-decoration-color: var(--gold-line); }
+
+.data-table td.td-files { white-space: normal; padding-top: 5px; padding-bottom: 5px; }
+.ex-files { display: flex; flex-wrap: wrap; gap: 6px; }
+.ex-pdf {
+  display: inline-flex; align-items: baseline; gap: 7px;
+  padding: 5px 9px; border: 1px solid var(--rule); border-radius: var(--radius);
+  background: var(--surface); color: var(--ink); text-decoration: none;
+  font: 600 .74rem/1 var(--mono); white-space: nowrap;
+}
+.ex-pdf:hover, .ex-pdf:focus-visible { border-color: var(--ink-faint); }
+/* A PDF already opened sits back a shade, so a reader working down a list keeps their place. */
+.ex-pdf:visited { background: var(--paper-deep); }
+.ex-size { font-weight: 500; color: var(--ink-faint); }
+
+.ex-empty { margin: 18px 0 0; color: var(--ink-soft); }
+
+@media (max-width: 720px) {
+  .toolbar select.btn { height: 44px; flex: 1 1 auto; }
+  .ex-pdf { min-height: 44px; align-items: center; }
+}
+
+/* On a phone the filters take three rows: they stay at the top of the page
+   rather than ride over a long list, which is read by scrolling. */
+@media (max-width: 720px) {
+  .ex-toolbar { position: static; }
+  .ex-toolbar .toolbar-label { display: none; }
+}
+
+/* Too narrow for the columns: each filing reads as two lines, the code, date
+   and kind over its PDFs. Newest first, as on a desktop; the filters do the
+   rest, so the headings (and their sorting) are left out. */
+@media (max-width: 720px) {
+  .ex-list .table-wrap { overflow-x: visible; }
+  .ex-list .data-table thead { display: none; }
+  .ex-list .data-table tbody tr {
+    display: grid; grid-template-columns: auto auto 1fr; align-items: baseline;
+    gap: 8px 12px; padding: 12px 0; border-bottom: 1px solid var(--rule-soft);
+  }
+  .ex-list .data-table td { padding: 0; border: 0; }
+  .ex-list .data-table td:nth-child(2) { order: -1; }
+  .ex-list .data-table td:nth-child(4) { text-align: right; color: var(--ink-soft); }
+  .ex-list .data-table td.td-files { grid-column: 1 / -1; padding: 0; }
+}

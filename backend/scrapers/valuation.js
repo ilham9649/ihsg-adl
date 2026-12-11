@@ -570,7 +570,7 @@ function fetchFxToIdr(currency) {
  * error the two-model split exists to prevent. Better to omit a company than
  * to publish a number built the wrong way.
  */
-export async function valuateTicker(ticker, { sectors = null, multiples = null } = {}) {
+export async function valuateTicker(ticker, { sectors = null, multiples = null, names = null } = {}) {
   const [fundamentals, profile, bars] = await Promise.all([
     fetchFundamentals(ticker).catch(() => ({})),
     fetchProfile(ticker).catch(() => ({ sector: null })),
@@ -580,6 +580,8 @@ export async function valuateTicker(ticker, { sectors = null, multiples = null }
   // Every sector Yahoo names is kept, valued or not: the front page's sector
   // heatmap and rotation map need the whole listing, not just the ~40% valued.
   if (sectors && profile.sector) sectors[ticker.replace(/\.JK$/, '')] = profile.sector;
+  // Names too, for the public expose archive's companies (most aren't valued).
+  if (names && profile.name) names[ticker.replace(/\.JK$/, '')] = profile.name;
 
   const price = bars.length ? bars[bars.length - 1].close : null;
   if (!(price > 0)) return null;
@@ -659,19 +661,20 @@ export async function valuateTicker(ticker, { sectors = null, multiples = null }
 /**
  * Value every ticker, cheapest first. Rate limited like the breadth scrape;
  * each ticker costs three Yahoo calls, so this runs longer than the daily job.
- * Also returns `sectors` ({ code: sector }) for every ticker Yahoo names one
- * for, and `multiples` (P/E, P/BV and their values at the sector median, for
+ * Also returns `sectors` ({ code: sector }) and `names` ({ code: name }) for
+ * every ticker Yahoo names a sector for, and `multiples` (P/E, P/BV and their values at the sector median, for
  * every company with positive earnings or book value) with `sectorMedians` —
  * all collected on the same calls, at no extra cost.
  */
 export async function buildValuations(tickers, { batchSize = 6, batchDelay = 1500 } = {}) {
   const rows = [];
   const sectors = {};
+  const names = {};
   const multiples = [];
   let failed = 0;
 
   await forEachBatch(tickers, { size: batchSize, delayMs: batchDelay }, async batch => {
-    const results = await Promise.all(batch.map(t => valuateTicker(t, { sectors, multiples }).catch(() => null)));
+    const results = await Promise.all(batch.map(t => valuateTicker(t, { sectors, multiples, names }).catch(() => null)));
     for (const row of results) {
       if (row) rows.push(row);
       else failed++;
@@ -681,5 +684,5 @@ export async function buildValuations(tickers, { batchSize = 6, batchDelay = 150
   rows.sort((a, b) => b.upside - a.upside);
   const sectorMedians = sectorMultiples(multiples);
   attachSectorValues(multiples, sectorMedians);
-  return { rows, failed, sectors, multiples, sectorMedians };
+  return { rows, failed, sectors, names, multiples, sectorMedians };
 }

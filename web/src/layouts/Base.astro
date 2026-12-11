@@ -8,7 +8,7 @@ import { SECTIONS } from '../lib/sections.js';
 interface Props {
   title: string;
   description: string;
-  current: 'map' | 'breadth' | 'valuation' | 'sentiment' | 'trend' | 'bandar';
+  current: 'map' | 'breadth' | 'valuation' | 'sentiment' | 'trend' | 'bandar' | 'expose';
 }
 const { title, description, current } = Astro.props;
 
@@ -50,14 +50,14 @@ const ogImage = new URL(`/og/${current}.png`, Astro.site);
       <a class="wordmark" href="/">The Jakarta Ledger</a>
       <nav class="site-nav" aria-label="Sections">
         {SECTIONS.map(s => (
-          <a href={s.href} aria-current={s.id === current ? 'page' : undefined}>{s.name}</a>
+          <a href={s.href} aria-current={s.id === current ? 'page' : undefined}>{s.nav || s.name}</a>
         ))}
       </nav>
       <span class="freshness" id="freshness" role="status">Loading…</span>
       <div class="share">
-        <button type="button" class="share-btn" id="share-btn" aria-haspopup="true" aria-expanded="false" aria-controls="share-menu">
+        <button type="button" class="share-btn" id="share-btn" title="Share this page" aria-haspopup="true" aria-expanded="false" aria-controls="share-menu">
           <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 1.5v8.5M4.5 5 8 1.5 11.5 5M3 8.5v5h10v-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-          <span>Share</span>
+          <span class="visually-hidden">Share</span>
         </button>
         <div class="share-menu" id="share-menu" role="menu" hidden>
           <button type="button" role="menuitem" data-share="copy">Copy link</button>
@@ -94,6 +94,7 @@ const ogImage = new URL(`/og/${current}.png`, Astro.site);
         <ul>
           <li>Prices and accounts from Yahoo Finance, tallied after the 17:00 WIB close</li>
           <li>Headlines from CNBC Indonesia, Kontan and Detik Finance</li>
+          <li>Public expose filings from the IDX, as the companies filed them</li>
           <li>Charts by <a href="https://www.tradingview.com/" rel="noopener">TradingView Lightweight Charts™</a></li>
           <li class="mono">finance.sulaksono.id</li>
         </ul>

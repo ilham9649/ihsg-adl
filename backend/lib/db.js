@@ -333,6 +333,22 @@ export async function putSectors(fresh) {
   return Object.keys(merged).length;
 }
 
+// ── Company names ──
+// One item: { code: name } as Yahoo gives it, from the same profile call as
+// the sector, merged the same way. Read by the public expose archive, which
+// lists companies the valuation can't value (a name needs only a profile).
+const NAMES_KEY = '_names';
+
+export async function getNames() {
+  return parsed(await getItem(NAMES_KEY), 'names', {});
+}
+
+export async function putNames(fresh) {
+  const merged = { ...await getNames(), ...fresh };
+  await putItem({ date: NAMES_KEY, updatedAt: now(), names: JSON.stringify(merged) });
+  return Object.keys(merged).length;
+}
+
 // ── Session ledger ──
 // Every stock's close and running volume/value on every session of the
 // trailing year (scrapers/ledger.js), one item per session (`day#YYYY-MM-DD`,

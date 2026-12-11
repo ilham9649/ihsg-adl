@@ -15,8 +15,13 @@ import { foreignSpan } from './scrapers/bandarmology.js';
 import { createLedger, ledgerSpan, rankLedger, ledgerMoves } from './scrapers/ledger.js';
 import { buildFloatSnapshot } from './scrapers/freefloat.js';
 import { timingSafeEqual } from 'node:crypto';
-import { invalidateApiCache, CACHE_DAY, CACHE_SHORT } from './lib/cdn.js';
-import { getAllData, batchPutData, deleteDates, putValuation, getValuation, getIndexValuation, putIndexValuation, getIndexCloses, putIndexCloses, putSentiment, getAllSentiment, putMa200wDaily, getAllMa200wDaily, putMa200wSnapshot, getMa200wSnapshot, putMovers, getMovers, putMoversMonths, getMoversDays, putFloatSnapshot, getFloatSnapshots, getSectors, putSectors, putLedger, getLedger, getTopDay, getBandarmology, getBandarmologyStock, getForeignDays, acquireRefreshLock, releaseRefreshLock, acquireValuationLock, releaseValuationLock, acquireSentimentCooldown, releaseSentimentCooldown } from './lib/db.js';
+import { invalidateApiCache, CACHE_DAY, CACHE_SHORT, CACHE_HOUR } from './lib/cdn.js';
+import { listObjects } from './lib/bucket.js';
+import { buildExposeIndex, EXPOSE_PREFIX } from './scrapers/expose.js';
+import { getAllData, batchPutData, deleteDates, putValuation, getValuation, getIndexValuation, putIndexValuation, getIndexCloses, putIndexCloses, putSentiment, getAllSentiment, putMa200wDaily, getAllMa200wDaily, putMa200wSnapshot, getMa200wSnapshot, putMovers, getMovers, putMoversMonths, getMoversDays, putFloatSnapshot, getFloatSnapshots, getSectors, putSectors, getNames, putNames, putLedger, getLedger, getTopDay, getBandarmology, getBandarmologyStock, getForeignDays, acquireRefreshLock, releaseRefreshLock, acquireValuationLock, releaseValuationLock, acquireSentimentCooldown, releaseSentimentCooldown } from './lib/db.js';
+
+// The research bucket the public expose PDFs are kept in (outside Terraform).
+const EXPOSE_BUCKET = process.env.EXPOSE_BUCKET || 'sulaksono-idx-data';
 
 const BASE_HEADERS = {
   'Content-Type': 'application/json',
@@ -30,8 +35,8 @@ const BASE_HEADERS = {
 // the cache when it is done (lib/cdn.js). "Nothing on record" answers
 // (`success: false`) stay short: that date may be written within the hour.
 // Mutations (refresh) stay uncached — they must never be served from an edge.
-function response(status, body, { cacheable = false } = {}) {
-  const cache = !cacheable ? 'no-store' : body?.success === false ? CACHE_SHORT : CACHE_DAY;
+function response(status, body, { cacheable = false, cache: hold = CACHE_DAY } = {}) {
+  const cache = !cacheable ? 'no-store' : body?.success === false ? CACHE_SHORT : hold;
   return {
     statusCode: status,
     headers: {
@@ -298,14 +303,16 @@ async function refreshValuations() {
     const tickers = await getAllTickers();
     console.log(`Valuing ${tickers.length} tickers`);
 
-    const { rows, failed, sectors, multiples, sectorMedians } = await buildValuations(tickers);
-    // Saved before the valued-rows check: the sector map is useful even on a
-    // night the valuations come back empty. Logged, never fatal.
+    const { rows, failed, sectors, names, multiples, sectorMedians } = await buildValuations(tickers);
+    // Saved before the valued-rows check: the sector map and the names are
+    // useful even on a night the valuations come back empty. Logged, never fatal.
     try {
       const known = await putSectors(sectors);
       console.log(`Sectors: ${Object.keys(sectors).length} this run, ${known} known`);
+      const named = await putNames(names);
+      console.log(`Names: ${Object.keys(names).length} this run, ${named} known`);
     } catch (err) {
-      console.error('Sector map failed:', err);
+      console.error('Sector map or names failed:', err);
     }
     if (rows.length === 0) {
       return { success: false, message: 'No valuations computed', tickersFailed: failed };
@@ -575,6 +582,20 @@ const ROUTES = [
   }],
   ['GET', '/api/foreign/:date', foreignRoute],
   ['GET', '/api/foreign/:from/:to', foreignRoute],
+
+  // The public expose archive: every filing in the research bucket, listed on
+  // request, with the company names the valuation job keeps. The PDFs
+  // themselves never pass through here: CloudFront serves them from the
+  // bucket at /idx-public-expose/*. Uploads to the bucket clear no cache, so
+  // this answer holds an hour at the edge, not a day.
+  ['GET', '/api/expose', async () => {
+    const [objects, names] = await Promise.all([listObjects(EXPOSE_BUCKET, EXPOSE_PREFIX), getNames()]);
+    const archive = buildExposeIndex(objects);
+    if (!archive.data.length) return nothing('No public expose filings on record');
+    const named = {};
+    for (const [code] of archive.data) if (names[code]) named[code] = names[code];
+    return response(200, { success: true, ...archive, names: named }, { cacheable: true, cache: CACHE_HOUR });
+  }],
 ].map(([method, path, handle]) => ({
   method,
   handle,

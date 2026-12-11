@@ -22,6 +22,9 @@ export const CACHE_DAY = 'public, max-age=60, s-maxage=86400';
 // "Nothing on record yet" for a date may be answered properly an hour later
 // (the 18:30 Bandarmology job, a session not yet folded in), so it stays short.
 export const CACHE_SHORT = 'public, max-age=300';
+// An answer read from something no job of ours writes (the public expose
+// bucket), so nothing clears it: an hour at the edge.
+export const CACHE_HOUR = 'public, max-age=300, s-maxage=3600';
 
 let client = null;
 
