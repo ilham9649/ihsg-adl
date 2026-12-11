@@ -20,6 +20,7 @@ import { HSC_SCHEDULE, hscExcludedOn, FLOAT_OVERRIDES, floatOverrideOn } from '.
 import { percentile, windowLotsPerTrade, cutoff, pooledAverage, lpmDay, lpmSeries, constantFromDay } from './scrapers/lpm.js';
 import { LPM_CONSTANTS, LPM_ACTIONS } from './fixtures/lpm-constants.js';
 import { volumeRotation, intensity, lastZ, changeZ, buildStock, foreignMonths, foreignSpan } from './scrapers/bandarmology.js';
+import { parseExposeKey, buildExposeIndex, EXPOSE_PREFIX } from './scrapers/expose.js';
 import { readFileSync } from 'node:fs';
 
 // Helper: assert the A/D Line cumulative invariant (adLine is a genuine running
@@ -1859,6 +1860,10 @@ describe('db — round trips through the DocumentClient', () => {
     deepStrictEqual(v.rows, [{ ticker: 'BBCA', fairValue: 1 }]);
     await db.putSectors({ BBCA: 'Financial Services' });
     strictEqual(await db.putSectors({ TLKM: 'Communication Services' }), 2); // merged, never shrunk
+    deepStrictEqual(await db.getNames(), {});
+    await db.putNames({ BBCA: 'PT Bank Central Asia Tbk', TLKM: 'old' });
+    strictEqual(await db.putNames({ TLKM: 'PT Telkom Indonesia (Persero) Tbk' }), 2);
+    deepStrictEqual(await db.getNames(), { BBCA: 'PT Bank Central Asia Tbk', TLKM: 'PT Telkom Indonesia (Persero) Tbk' });
   });
 
   test('a lock is held until released', async () => {
@@ -1909,6 +1914,48 @@ describe('db — round trips through the DocumentClient', () => {
     }
     delete process.env.REFRESH_API_KEY;
     strictEqual((await call('POST', '/api/ad/refresh', { 'x-api-key': '' })).status, 401); // no key set: closed
+  });
+});
+
+describe('public expose archive — file names to filings', () => {
+  const key = name => `${EXPOSE_PREFIX}${name.split('_f_')[1].split('_')[2]}/${name}`;
+  const deck = '24_jan_25_materi_2_f_31847784_0_ZBRA_Public_Expose_31847784_lamp2_pdf.pdf';
+
+  test('a dated attachment: company, the day the IDX posted it, kind, part, announcement', () => {
+    deepStrictEqual(parseExposeKey(key(deck)), { code: 'ZBRA', file: deck, date: '2025-01-24', kind: 'materi', part: 2, id: '31847784' });
+    // The IDX's own file name varies after the code; only the prefix is read.
+    const other = '1_apr_24_other_1_f_31621537_0_ACES_Laporan_Informasi_dan_Fakta_Material_31621537.pdf';
+    strictEqual(parseExposeKey(key(other)).date, '2024-04-01');
+  });
+
+  test('anything else is left out, never guessed', () => {
+    strictEqual(parseExposeKey(`${EXPOSE_PREFIX}BBRI/f-32029578-0_BBRI_Public_Expose_32029578_lamp2.pdf`), null); // no date
+    strictEqual(parseExposeKey(`${EXPOSE_PREFIX}BBRI/31_feb_26_other_1_f_1_0_BBRI_x.pdf`), null);   // no such day
+    strictEqual(parseExposeKey(`${EXPOSE_PREFIX}BBRI/3_foo_26_other_1_f_1_0_BBRI_x.pdf`), null);    // no such month
+    strictEqual(parseExposeKey(`${EXPOSE_PREFIX}BBCA/3_feb_26_other_1_f_1_0_BBRI_x.pdf`), null);    // filed under another code
+    strictEqual(parseExposeKey(`financial-reports/BBRI/3_feb_26_other_1_f_1_0_BBRI_x.pdf`), null); // another prefix
+    strictEqual(parseExposeKey(`${EXPOSE_PREFIX}BBRI/3_feb_26_other_1_f_1_0_BBRI_x.txt`), null);
+  });
+
+  test("one row per announcement, its attachments in order, newest first; totals count what's listed", () => {
+    const o = (name, size, modified = '2026-12-11T00:00:00.000Z') => ({ key: key(name), size, modified });
+    const a = buildExposeIndex([
+      o('7_feb_23_hasil_2_f_31255095_0_ZATA_Public_Expose_31255095_lamp2_pdf.pdf', 20),
+      o('3_feb_23_materi_1_f_31253902_0_ZATA_Public_Expose_31253902_lamp1_pdf.pdf', 5),
+      o('7_feb_23_hasil_1_f_31255095_0_ZATA_Public_Expose_31255095_lamp1_pdf.pdf', 10, '2026-12-11T07:16:19.000Z'),
+      o('7_feb_23_materi_1_f_31255000_0_ABBA_Public_Expose_31255000_lamp1_pdf.pdf', 1),
+      { key: `${EXPOSE_PREFIX}BBRI/f-32029578-0_BBRI_Public_Expose_32029578_lamp2.pdf`, size: 99, modified: '2027-01-01T00:00:00.000Z' },
+    ]);
+    deepStrictEqual(a.data.map(r => [r[0], r[1], r[2], r[4].map(p => p[0])]), [
+      ['ABBA', '2023-02-07', 'materi', [1]], // same day: by code
+      ['ZATA', '2023-02-07', 'hasil', [1, 2]],
+      ['ZATA', '2023-02-03', 'materi', [1]],
+    ]);
+    deepStrictEqual(a.data[1][4][1], [2, 20, '7_feb_23_hasil_2_f_31255095_0_ZATA_Public_Expose_31255095_lamp2_pdf.pdf']);
+    deepStrictEqual({ filings: a.filings, files: a.files, bytes: a.bytes, companies: a.companies, skipped: a.skipped },
+      { filings: 3, files: 4, bytes: 36, companies: 2, skipped: 1 });
+    strictEqual(a.updatedAt, '2026-12-11T07:16:19.000Z'); // the skipped key's date doesn't count
+    deepStrictEqual(buildExposeIndex([]).data, []);
   });
 });
 

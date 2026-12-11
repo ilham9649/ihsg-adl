@@ -119,11 +119,12 @@ p { text-wrap: pretty; }
   content: ''; width: 7px; height: 7px; border-radius: 50%;
   background: var(--ink-faint);
 }
-/* Share: a quiet header button, and a menu of networks on a desktop */
+/* Share: a quiet icon button (its name is for screen readers and the tooltip:
+   seven sections need the room), and a menu of networks on a desktop */
 .share { position: relative; flex-shrink: 0; }
 .share-btn {
   display: inline-flex; align-items: center; gap: 6px;
-  padding: 6px 10px;
+  padding: 7px 9px;
   font: 500 .74rem/1 var(--mono); letter-spacing: .04em;
   color: var(--ink-soft); background: transparent;
   border: 1px solid var(--rule); border-radius: var(--radius);
@@ -410,7 +411,6 @@ p { text-wrap: pretty; }
   .site-bar .wrap { flex-wrap: wrap; }
   .freshness { flex: 0 1 auto; }
   .share-btn { padding: 6px 8px; }
-  .share-btn span { display: none; }  /* icon only: the bar is tight on a phone */
   .freshness { font-size: .66rem; min-width: 0; overflow: hidden; white-space: nowrap; display: block; }
   .freshness[data-state='stale'] .fresh-date { display: none; }
   .freshness::before { display: inline-block; margin-right: 6px; vertical-align: 1px; }

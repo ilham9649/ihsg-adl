@@ -1,0 +1,74 @@
+---
+import Base from '../layouts/Base.astro';
+import '../styles/expose.css';
+---
+<Base title="Public Expose" current="expose"
+  description="The public exposes filed with the IDX since late 2022, company by company: the presentation and the company's report of what was said, as PDFs.">
+
+  <div class="wrap">
+    <header class="page-head">
+      <h1>What the companies told investors</h1>
+      <p class="dek">Every company listed on the IDX has to present itself to the public at least once a year: its
+        results, its plans, and questions from the floor. These are the public exposes filed with the IDX, as the
+        companies filed them: the presentation, and the company's own report of what was said.</p>
+      <p class="page-meta"><b id="n-filings">—</b> filings · <b id="n-files">—</b> PDFs · <b id="n-companies">—</b>
+        companies · filed <b id="span">—</b></p>
+    </header>
+  </div>
+
+  <div class="toolbar ex-toolbar">
+    <div class="wrap">
+      <span class="toolbar-label" id="kind-label">Show</span>
+      <div class="segmented" id="kind" role="group" aria-labelledby="kind-label">
+        <button type="button" data-kind="all" aria-pressed="true">All <span class="ex-n" data-count="all"></span></button>
+        <button type="button" data-kind="materi" aria-pressed="false" title="The slides, filed ahead of the event">Presentations <span class="ex-n" data-count="materi"></span></button>
+        <button type="button" data-kind="hasil" aria-pressed="false" title="The company's report of the event, filed after it">Reports <span class="ex-n" data-count="hasil"></span></button>
+        <button type="button" data-kind="other" aria-pressed="false" title="Public expose filings the IDX filed under neither">Other <span class="ex-n" data-count="other"></span></button>
+      </div>
+      <select id="year" class="btn" aria-label="Year filed"><option value="">Every year</option></select>
+      <span class="spacer"></span>
+      <input type="search" id="search-input" class="search" placeholder="Find a company" aria-label="Find a company by code or name" autocomplete="off">
+    </div>
+  </div>
+
+  <div class="wrap">
+    <section class="figure ex-list" id="filings" aria-labelledby="list-title">
+      <div class="figure-head">
+        <h2 id="list-title">The filings, newest first</h2>
+        <span class="table-count" id="table-count" aria-live="polite"></span>
+      </div>
+      <p class="figure-dek" id="list-dek">Each row is one filing; most come as one or two PDFs, the first often a
+        cover letter. A code shows every filing of that company.</p>
+      <p class="ex-focus" id="focus" hidden></p>
+      <div class="table-wrap"><table id="table" class="data-table" aria-describedby="list-dek"></table></div>
+      <p class="ex-empty" id="empty" hidden>No filing matches. Try a stock code, part of a name, or another year.</p>
+      <p class="ex-empty" id="error" role="alert" hidden></p>
+      <div class="table-more"><button type="button" class="btn" id="more" hidden>Show all</button></div>
+    </section>
+
+    <section class="figure" aria-labelledby="method-title">
+      <div class="figure-head">
+        <h2 id="method-title">About the archive</h2>
+      </div>
+      <dl class="method">
+        <div><dt>A public expose</dt><dd>IDX rules require each listed company to hold one at least <b>once a
+          year</b>, and another when the exchange asks. Management presents the business and its results, then takes
+          questions.</dd></div>
+        <div><dt>Filed</dt><dd>The day the IDX posted the filing, not the day of the event: a presentation is
+          usually filed a few days ahead of it, a report a few days after.</dd></div>
+        <div><dt>Presentation, report, other</dt><dd>A <b>presentation</b> is the slides; a <b>report</b> is the
+          company's own account of the event, often with the questions asked and the answers. <b>Other</b> is what
+          the IDX filed under neither, including material-information reports sent with them.</dd></div>
+        <div><dt>The PDFs</dt><dd>As the companies filed them, nothing edited or redrawn. A filing with two or
+          more often opens with a cover letter, so the deck is usually the larger one. Text is in Indonesian, some
+          in English too.</dd></div>
+        <div><dt>Coverage</dt><dd>The filings saved so far, from <b id="cov-from">—</b> to <b id="cov-to">—</b>.
+          A company with no filing here may simply not be saved yet.</dd></div>
+        <div><dt>Not advice</dt><dd>These are the companies' own words about themselves, filed to the exchange.
+          Read them as that, not as a view of the shares.</dd></div>
+      </dl>
+    </section>
+  </div>
+
+  <script src="../lib/expose.js"></script>
+</Base>

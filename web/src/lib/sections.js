@@ -1,12 +1,13 @@
 // The site's sections, in nav order. Base.astro builds the header and footer
-// from this, and scripts/og-images.mjs the link-preview cards (public/og/<id>.png
+// from this (the header uses `nav`, a shorter label, where there is one: seven
+// sections have to fit beside the wordmark at 1280px), and scripts/og-images.mjs the link-preview cards (public/og/<id>.png
 // — re-run it when a headline or dek here changes). Adding a section is one
 // entry here.
 export const SECTIONS = [
   { id: 'map', href: '/', name: 'Market Map',
     headline: 'What moved the Jakarta market',
     dek: 'Who moved the IHSG and by how many points, the session map, top lists and sector rotation.' },
-  { id: 'breadth', href: '/breadth.html', name: 'Breadth & Momentum',
+  { id: 'breadth', href: '/breadth.html', name: 'Breadth & Momentum', nav: 'Breadth',
     headline: "How broad the market's move is",
     dek: 'How many IDX stocks rose, the breadth line, the Zweig Breadth Thrust, Stochastic and Shinohara.' },
   { id: 'valuation', href: '/valuation.html', name: 'Valuation',
@@ -21,4 +22,7 @@ export const SECTIONS = [
   { id: 'bandar', href: '/bandarmology.html', name: 'Bandarmology',
     headline: "Who's buying big, who's selling",
     dek: 'Big-money pressure, foreign flow and churn on the actively traded IDX stocks, from the daily broker summary.' },
+  { id: 'expose', href: '/expose.html', name: 'Public Expose',
+    headline: 'What the companies told investors',
+    dek: 'The public exposes filed with the IDX since late 2022: the presentation and the report of what was said, as PDFs.' },
 ];
