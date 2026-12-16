@@ -1857,6 +1857,7 @@ describe('db — round trips through the DocumentClient', () => {
   const day = i => ({
     date: `2026-10-${String(i + 1).padStart(2, '0')}`, advances: 300 + i, declines: 200, unchanged: 100,
     spread: 100 + i, ratio: 1.5, adLine: i, mcClellan: -3.25, pctAdvancing: 60, ihsg: 7000, ihsgVolume: null,
+    above200: 150 + i, ma200Count: 900, pctAbove200: 16.67,
   });
 
   test('the breadth series comes back whole, in date order, across scan pages', async () => {
@@ -1869,6 +1870,9 @@ describe('db — round trips through the DocumentClient', () => {
     strictEqual(rows[22].advances, 322);
     strictEqual(rows[0].ihsgVolume, null); // a missing field reads back as null
     strictEqual(rows[0].ihsgOpen, null);
+    strictEqual(rows[22].above200, 172); // the 200-day MA count survives the round trip
+    strictEqual(rows[22].ma200Count, 900);
+    strictEqual(rows[22].pctAbove200, 16.67);
   });
 
   test('writes handed back as unprocessed are retried, not lost', async () => {
