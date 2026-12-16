@@ -70,7 +70,10 @@ const isNumber = v => typeof v === 'number' && !Number.isNaN(v);
 
 // ── The daily breadth series ──
 
-const DAILY_FIELDS = ['date', 'advances', 'declines', 'unchanged', 'spread', 'ratio', 'adLine', 'mcClellan', 'pctAdvancing', 'ihsg', 'ihsgOpen', 'ihsgHigh', 'ihsgLow', 'ihsgVolume'];
+// Every field a daily row stores and /api/ad serves: one written by computeSeries
+// but missing here is silently dropped on write and on read.
+const DAILY_FIELDS = ['date', 'advances', 'declines', 'unchanged', 'spread', 'ratio', 'adLine', 'mcClellan', 'pctAdvancing', 'ihsg', 'ihsgOpen', 'ihsgHigh', 'ihsgLow', 'ihsgVolume',
+  'above200', 'ma200Count', 'pctAbove200'];
 
 export async function getAllData() {
   const items = await scanAll({
