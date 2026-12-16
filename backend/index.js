@@ -3,7 +3,7 @@
 // ──────────────────────────────────────────────
 
 import { getAllTickers, IDX_TICKERS } from './lib/tickers.js';
-import { fetchChart, fetchQuotes, computeSeries, foldTicker } from './scrapers/yahoo.js';
+import { fetchChart, fetchQuotes, computeSeries, foldTicker, foldAboveMa } from './scrapers/yahoo.js';
 import { buildValuations, fetchShareCounts, indexValuation, mergeIndexHistory } from './scrapers/valuation.js';
 import { fetchHeadlines, filterToday } from './scrapers/news.js';
 import { wibDateString, addDays, monthBefore, monthsSpanned } from './lib/dates.js';
@@ -160,6 +160,7 @@ async function refreshData() {
         const MIN_DATA_POINTS = 10;
         if (quotes.length >= MIN_DATA_POINTS) {
           foldTicker(dayMap, quotes); // adjusted closes, stale gaps skipped (yahoo.js)
+          foldAboveMa(dayMap, quotes); // % above the 200-day MA, same bars (yahoo.js)
           successCount++;
 
           const snap = ma200wSnapshot(quotes, latestIndexDate, { trail: true });

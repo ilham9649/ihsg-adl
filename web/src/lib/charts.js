@@ -24,8 +24,8 @@
 // row's index on all of them.
 // ──────────────────────────────────────────────
 import {
-  createChart, LineSeries, BaselineSeries, CandlestickSeries, HistogramSeries, TickMarkType,
-  ColorType, CrosshairMode, LineStyle,
+  createChart, LineSeries, BaselineSeries, CandlestickSeries, HistogramSeries, AreaSeries, TickMarkType,
+  ColorType, CrosshairMode, LineStyle, PriceScaleMode,
 } from 'lightweight-charts';
 import { UP, DOWN, INK, INK_FAINT, GOLD, SURFACE, RULE, alpha } from './palette.js';
 import { compact, fixed, whole, signed, dateText, NONE } from './format.js';
@@ -237,7 +237,13 @@ class Chart {
 
 // ── A reading over time ──
 // spec: { field, tipLabel, ref, unit, decimals, rawField, overlays: [{ field, color, width, label }],
-//         yMin, yMax, zones: [{ from, to, fill }], markField, tipAd, area: false + lineColor, tipColor }
+//         yMin, yMax, zones: [{ from, to, fill }], markField, tipAd, area: false + lineColor, tipColor,
+//         trend, tipField, backdrop: { field, label }, levels: [{ value, color, label }] }
+//   trend     (with area: false) the line is ink while it rises, red while it falls
+//   tipField  the tooltip shows this field instead of `field` (the line can be a
+//             drawing of the reading, e.g. weekly readings joined through the days)
+//   backdrop  a second series (the IHSG) as a grey area behind, on a log scale on the left
+//   levels    labelled dashed lines at fixed values
 export class SeriesChart extends Chart {
   constructor(host, tip, spec) {
     super(host, tip);
@@ -248,6 +254,15 @@ export class SeriesChart extends Chart {
       priceLineVisible: false, lastValueVisible: false,
       priceFormat: { type: 'custom', minMove: 0.01, formatter: v => axisNumber(v, this.axisDecimals()) + s.unit },
     };
+    // The backdrop first, so everything draws over it.
+    if (s.backdrop) {
+      this.chart.applyOptions({ leftPriceScale: { visible: true, borderVisible: false, mode: PriceScaleMode.Logarithmic, scaleMargins: { top: 0.06, bottom: 0 } } });
+      this.backdrop = this.chart.addSeries(AreaSeries, {
+        priceScaleId: 'left', priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
+        lineColor: alpha(INK_FAINT, 0.45), lineWidth: 1, topColor: alpha(INK_FAINT, 0.3), bottomColor: alpha(INK_FAINT, 0.18),
+        priceFormat: { type: 'custom', minMove: 1, formatter: v => axisNumber(v) },
+      });
+    }
     // Daily values first, so the lines draw over the dots.
     if (s.rawField) {
       this.raw = this.chart.addSeries(LineSeries, {
@@ -283,6 +298,9 @@ export class SeriesChart extends Chart {
     if (s.ref != null) {
       this.main.createPriceLine({ price: s.ref, color: REF_LINE, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false });
     }
+    for (const lv of s.levels || []) {
+      this.main.createPriceLine({ price: lv.value, color: lv.color, lineWidth: 2, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: lv.label });
+    }
     if (s.zones.length) this.main.attachPrimitive(bands(s.zones));
     if (s.markField) this.main.attachPrimitive(this.marks = rules({ color: alpha(GOLD, 0.5), pennant: true }));
     this.main.attachPrimitive(this.pin = rules({ color: alpha(GOLD, 0.55), width: 1.5 }));
@@ -304,7 +322,22 @@ export class SeriesChart extends Chart {
       this.raw.applyOptions({ lineVisible: n <= 90, pointMarkersRadius: n > 400 ? 0.9 : 1.5 });
       this.raw.setData(points(s.rawField));
     }
-    this.main.setData(points(s.field));
+    if (this.backdrop) this.backdrop.setData(points(s.backdrop.field));
+    if (s.trend) {
+      // Each point carries its colour: the direction of the last change, so a
+      // flat stretch keeps the colour it came in with.
+      let prev = null, falling = false;
+      this.falling = this.rows.map(r => {
+        const v = r[s.field];
+        if (v != null && prev != null && v !== prev) falling = v < prev;
+        if (v != null) prev = v;
+        return falling;
+      });
+      this.main.setData(this.rows.map((r, i) => (r[s.field] == null ? { time: r.date }
+        : { time: r.date, value: r[s.field], color: this.falling[i] ? DOWN : (s.lineColor || INK) })));
+    } else {
+      this.main.setData(points(s.field));
+    }
     for (const [o, series] of this.overlays) series.setData(points(o.field));
     this.marks?.set(this.rows.filter(r => r[s.markField]).map(r => r.date));
     this.chart.timeScale().fitContent();
@@ -330,13 +363,16 @@ export class SeriesChart extends Chart {
     return { series: this.main, value: this.spec.ref ?? 0 };
   }
 
-  fillTip(r) {
+  fillTip(r, i) {
     const s = this.spec, hidden = this.hidden || new Set();
     const dp = this.tipDecimals();
-    const val = r[s.field];
+    const val = r[s.tipField || s.field];
     const side = s.ref != null ? val >= s.ref : val >= 0;
+    // A trend line's value is plain while rising and red while falling.
+    const color = s.trend ? (this.falling?.[i] ? DOWN : null) : s.tipColor || (side ? UP : DOWN);
     this.tipRows(r.date, [
-      val != null && !hidden.has(s.field) && [s.tipLabel, fixed(val, dp) + s.unit, s.tipColor || (side ? UP : DOWN)],
+      val != null && !hidden.has(s.field) && [s.tipLabel, fixed(val, dp) + s.unit, color],
+      s.backdrop && r[s.backdrop.field] != null && [s.backdrop.label, whole(r[s.backdrop.field])],
       ...this.overlays.map(([o]) => r[o.field] != null && !hidden.has(o.field) && [o.label, fixed(r[o.field], dp) + s.unit, o.color]),
       s.rawField && r[s.rawField] != null && !hidden.has('daily') && ['daily', fixed(r[s.rawField], 1) + s.unit],
       s.tipAd && r.advances != null && ['adv / dec', `${r.advances} / ${r.declines}`],

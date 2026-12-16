@@ -141,6 +141,37 @@ export function foldTicker(dayMap, quotes) {
 }
 
 /**
+ * % of stocks above their own 200-day moving average — fold one ticker's bars
+ * into the per-day counts (`above200`, `ma200Count`), in place, like foldTicker.
+ *
+ * The average is a simple mean of the last 200 ADJUSTED closes (ex-dividend
+ * drops are not a break below the line). A stock counts on a date only once it
+ * has 200 bars behind it, so a new listing joins the count ~10 months after it
+ * lists rather than reading as "above" its first few closes. A gap of more than
+ * MAX_BAR_GAP_DAYS restarts the window: a suspension (or a reassigned code)
+ * splits the history into two stocks as far as the average is concerned, the
+ * same rule `isStaleComparison` applies to a single price comparison.
+ * "Above" is strict: a stock pinned at the Rp50 floor sits ON its average and
+ * is not above it.
+ */
+export const MA_WINDOW = 200;
+
+export function foldAboveMa(dayMap, quotes, window = MA_WINDOW) {
+  let sum = 0, start = 0;
+  for (let k = 0; k < quotes.length; k++) {
+    if (k > 0 && isStaleComparison(quotes[k - 1].date, quotes[k].date)) { sum = 0; start = k; }
+    sum += quotes[k].adjClose;
+    if (k - start >= window) sum -= quotes[k - window].adjClose;
+    if (k - start + 1 < window) continue;
+    const date = quotes[k].date;
+    const day = dayMap[date] || (dayMap[date] = { date, advances: 0, declines: 0, unchanged: 0 });
+    day.ma200Count = (day.ma200Count || 0) + 1;
+    if (quotes[k].adjClose > sum / window) day.above200 = (day.above200 || 0) + 1;
+  }
+  return dayMap;
+}
+
+/**
  * Compute the daily breadth series from raw daily counts.
  *
  * Input: array of { date, advances, declines, unchanged } (any order).
@@ -209,6 +240,11 @@ export function computeSeries(dailyCounts) {
 
     const mcClellan = parseFloat((ema19.value - ema39.value).toFixed(2));
 
+    // % above the 200-day MA: null before any stock has 200 bars behind it.
+    const ma200Count = d.ma200Count || 0;
+    const above200 = d.above200 || 0;
+    const pctAbove200 = ma200Count ? parseFloat((above200 / ma200Count * 100).toFixed(2)) : null;
+
     return {
       date: d.date,
       advances: d.advances,
@@ -219,6 +255,9 @@ export function computeSeries(dailyCounts) {
       adLine: cumulativeAD,
       mcClellan,
       pctAdvancing,
+      above200,
+      ma200Count,
+      pctAbove200,
     };
   });
 }

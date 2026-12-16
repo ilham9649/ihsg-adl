@@ -123,9 +123,41 @@ export function attachShinohara(rows, period = 26) {
   }
 }
 
+// The two lines on the % above 200-day MA panel, from the IDX's own history
+// (research/pct-above-200dma-levels.mjs; rules fixed before the run): 2011–2026,
+// the six IHSG drawdowns of ≥10% took breadth to a median low of 24.1%, the
+// four of ≥20% to 19.7%. Not the Nasdaq's 25/15: Jakarta's floor-priced and
+// illiquid names sit permanently under their lines, so its readings run lower.
+// Re-derive after new episodes; do not tune to forward returns.
+export const ABOVE200_LEVELS = { correction: 24, accumulate: 20 };
+
+// % of stocks above their own 200-day MA (`pctAbove200`, counted by the
+// backend), read weekly like StockCharts' $NAA200R: a week's reading is its
+// last session's (a still-forming week shows its latest), on every day of the
+// week as `pctAbove200W`. `pctAbove200Line` joins the weekly readings with
+// straight lines through the days between, so the chart draws one point a
+// week and every row still has a value for the crosshair.
+export function attachAbove200(rows) {
+  const ends = {}; // week → index of its last session with a reading
+  rows.forEach((r, i) => { if (r.pctAbove200 != null) ends[isoWeek(r.date)] = i; });
+  const at = Object.values(ends).sort((a, b) => a - b);
+  rows.forEach(r => {
+    const end = ends[isoWeek(r.date)];
+    r.pctAbove200W = end != null ? rows[end].pctAbove200 : null;
+    r.pctAbove200Line = null;
+  });
+  at.forEach((i, k) => {
+    rows[i].pctAbove200Line = rows[i].pctAbove200;
+    if (k === 0) return;
+    const j = at[k - 1], a = rows[j].pctAbove200, b = rows[i].pctAbove200;
+    for (let m = j + 1; m < i; m++) rows[m].pctAbove200Line = parseFloat((a + (b - a) * (m - j) / (i - j)).toFixed(2));
+  });
+}
+
 /** Every indicator the pages chart, attached to each daily row in place. */
 export function attachAll(rows) {
   attachPctSmoothing(rows);
+  attachAbove200(rows);
   attachThrust(rows);
   attachStochastic(rows);
   attachShinohara(rows);

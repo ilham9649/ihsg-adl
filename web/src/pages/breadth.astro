@@ -16,7 +16,7 @@ const TILES = [
 ];
 ---
 <Base title="Breadth & Momentum" current="breadth"
-  description="Market breadth and momentum for the Jakarta Composite Index (IHSG): how many stocks rose, the breadth line, the Zweig Breadth Thrust, Stochastic and Shinohara.">
+  description="Market breadth and momentum for the Jakarta Composite Index (IHSG): how many stocks rose, the breadth line, the share above their 200-day average, the Zweig Breadth Thrust, Stochastic and Shinohara.">
 
   <div class="wrap">
     <header class="page-head">
@@ -74,7 +74,29 @@ const TILES = [
       </Fragment>
     </Figure>
 
-    <Figure no="Fig. II" title="The Zweig Breadth Thrust" chart="zbt">
+    <Figure no="Fig. II" title="Above the 200-day line" chart="above200">
+      <Fragment slot="legend">
+        <span class="legend-key"><span class="sw" style="--sw: var(--ink)"></span>Rising</span>
+        <span class="legend-key"><span class="sw" style="--sw: var(--down)"></span>Falling</span>
+        <span class="legend-key"><span class="sw" style="--sw: var(--ink-faint)"></span>IHSG (log, left)</span>
+      </Fragment>
+      <Fragment slot="dek">The share of stocks trading above their own 200-day average, read weekly: <b id="a200-now">—</b> on
+        <span id="a200-date">—</span>, <span id="a200-zone">—</span> — <span id="a200-rank">—</span>.</Fragment>
+      <Fragment slot="how">
+        <p>Each stock is compared with the average of its own last 200 closes; one vote each, like the breadth line. A
+          stock needs 200 sessions of history to count, and one pinned at the Rp50 floor sits on its line, not above it.
+          The line is ink while the reading rises and red while it falls; the grey area behind it is the IHSG.</p>
+        <p>The two dashed lines come from the IDX's own record, not the Nasdaq's 25% and 15%: Jakarta's floor-priced and
+          illiquid names sit permanently under their averages, so its readings run lower. Since 2011, the IHSG's
+          drawdowns of 10% or more took breadth to a median low of 24% (the <b>correction</b> line); those of 20% or
+          more, to 20% (<b>accumulation</b>). Under 24%: <span id="a200-corr">—</span>. Under 20%:
+          <span id="a200-acc">—</span>. Six drawdowns are a thin record, and a reading under 20% has marked a washout,
+          not its last week — in 2026 it first broke 20% in June and the IHSG kept falling. Companies that delisted
+          before 2025 are missing, which flatters the older readings.</p>
+      </Fragment>
+    </Figure>
+
+    <Figure no="Fig. III" title="The Zweig Breadth Thrust" chart="zbt">
       <Fragment slot="legend">
         <span class="legend-key"><span class="sw" style="--sw: var(--up)"></span>10-day EMA</span>
         <span class="legend-key"><span class="tri">▲</span>Jakarta trigger (56%)</span>
@@ -93,7 +115,7 @@ const TILES = [
 
   <div class="wrap">
     <div class="figure-grid">
-      <Figure no="Fig. III" title="Momentum — Stochastic" chart="stoch" size="short"
+      <Figure no="Fig. IV" title="Momentum — Stochastic" chart="stoch" size="short"
         dek="Where this week's close sits in the last fifteen weeks' range. Below 20 oversold, above 80 overbought.">
         <Fragment slot="legend">
           <span class="legend-key"><span class="sw" style="--sw: var(--ink)"></span>%K</span>
@@ -105,7 +127,7 @@ const TILES = [
             so it needs a long reading period to say anything.</p>
         </Fragment>
       </Figure>
-      <Figure no="Fig. IV" title="Shinohara intensity" chart="shinohara" size="short"
+      <Figure no="Fig. V" title="Shinohara intensity" chart="shinohara" size="short"
         dek="Weak minus Strong over 26 weeks (Yahoo's formula). Above 100 — shaded — is extremely oversold.">
         <Fragment slot="how">
           <p>Shinohara measures buying and selling pressure as two ratios; the reading is the <em>gap</em> between
