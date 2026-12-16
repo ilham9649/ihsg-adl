@@ -5,7 +5,8 @@
 // ──────────────────────────────────────────────
 import { SeriesChart, linkCharts } from './charts.js';
 import { getJson, setFreshness, setFreshnessError, debounce, sparkline } from './shared.js';
-import { PCT_SMOOTH_WINDOW, THRUST_RULES, attachAll } from './indicators.js';
+import { PCT_SMOOTH_WINDOW, THRUST_RULES, ABOVE200_LEVELS, attachAll } from './indicators.js';
+import { isoWeek } from '../../../backend/lib/dates.js';
 import { dataTable } from './table.js';
 import { UP, DOWN, INK, GOLD, SLATE, UP_WASH, INK_WASH } from './palette.js';
 import { dayText, ordinal, pctOf, signed, fixed, whole } from './format.js';
@@ -77,6 +78,18 @@ const PANEL_SPECS = {
     ],
   },
 
+  // Like StockCharts' $NAA200R: the weekly reading, ink while rising and red
+  // while falling, over the IHSG drawn as a grey area on its own log scale.
+  above200: {
+    field: 'pctAbove200Line', tipField: 'pctAbove200W', tipLabel: 'Above 200d (week)', unit: '%',
+    area: false, trend: true, lineColor: INK, yMin: 0, tipAd: false,
+    backdrop: { field: 'ihsg', label: 'IHSG' },
+    levels: [
+      { value: ABOVE200_LEVELS.correction, color: GOLD, label: 'Correction' },
+      { value: ABOVE200_LEVELS.accumulate, color: DOWN, label: 'Accumulation' },
+    ],
+  },
+
   zbt: {
     field: 'zbt', tipLabel: '10-day EMA',
     ref: 50, unit: '%', yMin: 20, yMax: 70, markField: 'idxThrust',
@@ -142,7 +155,9 @@ function renderCards() {
   }
   if (latest.pctAdvancingMA != null) document.getElementById('pct-advancing-ma').textContent = latest.pctAdvancingMA.toFixed(1) + '%';
 
-  // Fig. III figures — computed, never hardcoded.
+  renderAbove200Copy();
+
+  // Fig. III (Zweig) figures — computed, never hardcoded.
   const peak = Math.max(...allData.map(d => d.zbt).filter(v => v != null));
   document.getElementById('zbt-record').textContent = peak.toFixed(1) + '%';
   const hits = allData.filter(d => d.thrust);
@@ -184,6 +199,38 @@ function renderCards() {
 }
 
 
+// Fig. II copy: the latest reading and how rare it is, computed from the record.
+function renderAbove200Copy() {
+  const latest = allData.findLast(d => d.pctAbove200 != null);
+  if (!latest) return;
+  // One entry per week: its reading and the IHSG's drawdown from its running peak.
+  const weeks = [];
+  let peak = -Infinity, prev = null;
+  for (const d of allData) {
+    if (d.ihsg != null) peak = Math.max(peak, d.ihsg);
+    if (d.pctAbove200W == null || d.ihsg == null) continue;
+    const key = isoWeek(d.date);
+    if (key !== prev) weeks.push({ b: d.pctAbove200W, dd: 0 });
+    weeks[weeks.length - 1].dd = d.ihsg / peak - 1;
+    prev = key;
+  }
+  const v = latest.pctAbove200;
+  const set = (id, text) => { const n = document.getElementById(id); if (n) n.textContent = text; };
+  set('a200-now', fixed(v, 1) + '%');
+  set('a200-date', dayText(latest.date));
+  set('a200-zone', v < ABOVE200_LEVELS.accumulate ? 'in the accumulation zone'
+    : v < ABOVE200_LEVELS.correction ? 'in the correction zone' : 'above both lines');
+  const lower = weeks.filter(w => w.b <= v).length;
+  set('a200-rank', lower <= 1 ? 'the lowest weekly reading on record'
+    : `at or below it in ${lower} of ${weeks.length.toLocaleString('en-US')} weeks on record`);
+  for (const [id, line] of [['a200-acc', ABOVE200_LEVELS.accumulate], ['a200-corr', ABOVE200_LEVELS.correction]]) {
+    const under = weeks.filter(w => w.b < line);
+    const inDrawdown = under.filter(w => w.dd <= -0.10).length;
+    set(id, under.length ? `${under.length} weeks, ${Math.round(inDrawdown / under.length * 100)}% of them with the IHSG 10% or more off its high` : 'never');
+  }
+}
+
+
 // ── The daily record ──
 const num = (v, dp = 1) => (v == null ? '—' : fixed(v, dp));
 const above = (ref) => (v) => v == null ? null : (v >= ref ? 'td-positive' : 'td-negative');
@@ -208,6 +255,7 @@ const TABLE_GROUPS = [
     { key: 'pctAdvancingMA', head: '20d', desc: '20-day average of % Advancing', get: d => num(d.pctAdvancingMA) },
     { key: 'pctAdvancingMA100', head: '100d', desc: '100-day average of % Advancing', get: d => num(d.pctAdvancingMA100) },
     { key: 'pctAdvancingMA200', head: '200d', desc: '200-day average of % Advancing', get: d => num(d.pctAdvancingMA200) },
+    { key: 'pctAbove200', head: '>200d', desc: 'Share of stocks above their own 200-day moving average', get: d => (d.pctAbove200 == null ? '—' : num(d.pctAbove200) + '%') },
     { key: 'zbt', head: 'ZBT', desc: 'Zweig Breadth Thrust: 10-day EMA of % Advancing', get: d => num(d.zbt) },
     { key: 'mcClellan', head: 'McClellan', desc: '19 less 39-day EMA of the spread; 0 is neutral', get: d => signed(d.mcClellan, 1), cls: d => above(0)(d.mcClellan) },
   ] },

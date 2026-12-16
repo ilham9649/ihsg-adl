@@ -9,7 +9,7 @@ export const SECTIONS = [
     dek: 'Who moved the IHSG and by how many points, the session map, top lists and sector rotation.' },
   { id: 'breadth', href: '/breadth.html', name: 'Breadth & Momentum', nav: 'Breadth',
     headline: "How broad the market's move is",
-    dek: 'How many IDX stocks rose, the breadth line, the Zweig Breadth Thrust, Stochastic and Shinohara.' },
+    dek: 'How many IDX stocks rose, the breadth line, the share above their 200-day average, the Zweig Breadth Thrust, Stochastic and Shinohara.' },
   { id: 'valuation', href: '/valuation.html', name: 'Valuation',
     headline: 'What the market costs',
     dek: "The IHSG's P/E, P/BV, dividend yield and DCF value, sector by sector, and every company against its sector." },

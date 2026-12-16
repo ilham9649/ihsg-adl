@@ -6,7 +6,7 @@
 import { strictEqual, ok, deepStrictEqual } from 'node:assert';
 import { test, describe } from 'node:test';
 
-import { foldTicker, computeSeries, isStaleComparison, parseChart } from './scrapers/yahoo.js';
+import { foldTicker, foldAboveMa, computeSeries, isStaleComparison, parseChart } from './scrapers/yahoo.js';
 import { FALLBACK_TICKERS, IDX_TICKERS, DELISTED_TICKERS, getAllTickers } from './lib/tickers.js';
 import { dcfPerShare, residualIncomePerShare, isFinancial, median, trailingTwelveMonths, mostRecent, DISCOUNT_RATE, TERMINAL_GROWTH, perShareBasics, sectorMultiples, attachSectorValues, MIN_PEERS, revenueSeries, indexValuation, mergeIndexHistory, parseFundamentals } from './scrapers/valuation.js';
 import { parseRssItems, mergeHeadlines, filterToday } from './scrapers/news.js';
@@ -117,6 +117,56 @@ describe('computeSeries — McClellan oscillator', () => {
     strictEqual(typeof last.mcClellan, 'number');
     ok(Number.isFinite(last.mcClellan), 'McClellan must be finite');
     ok(Math.abs(last.mcClellan) < 1000, 'McClellan in plausible range');
+  });
+});
+
+// One bar per calendar day from `start`, closes from `closes`; bars from index
+// `gapAt` on are shifted `gapDays` later (a suspension).
+function dailyBars(closes, start = '2026-01-01', gapAt = -1, gapDays = 0) {
+  const t0 = new Date(start + 'T00:00:00Z').getTime();
+  return closes.map((c, k) => ({
+    date: new Date(t0 + (k + (gapAt >= 0 && k >= gapAt ? gapDays : 0)) * 864e5).toISOString().slice(0, 10),
+    adjClose: c,
+  }));
+}
+
+describe('foldAboveMa — % of stocks above their own 200-day MA', () => {
+  test('counts a stock only from its 200th bar, strictly above the mean', () => {
+    // 199 bars at 100, then 101 (mean 100.005 → above), then 100 (mean 100.01 → below)
+    const dayMap = foldAboveMa({}, dailyBars([...Array(199).fill(100), 101, 100]));
+    const dates = Object.keys(dayMap).sort();
+    strictEqual(dates.length, 2, 'no count before 200 bars');
+    strictEqual(dayMap[dates[0]].above200, 1);
+    strictEqual(dayMap[dates[0]].ma200Count, 1);
+    strictEqual(dayMap[dates[1]].above200 || 0, 0);
+    strictEqual(dayMap[dates[1]].ma200Count, 1);
+  });
+
+  test('a flat stock (pinned at the floor) sits ON its line, not above it', () => {
+    const rows = Object.values(foldAboveMa({}, dailyBars(Array(205).fill(50))));
+    strictEqual(rows.length, 6);
+    ok(rows.every(r => r.ma200Count === 1 && !r.above200));
+  });
+
+  test('the window is a rolling 200 bars', () => {
+    // 200 bars at 10, 200 at 1000, then 999: the mean is now 1000 → below.
+    const dayMap = foldAboveMa({}, dailyBars([...Array(200).fill(10), ...Array(200).fill(1000), 999]));
+    strictEqual(dayMap[Object.keys(dayMap).sort().pop()].above200 || 0, 0);
+  });
+
+  test('a suspension longer than 30 days restarts the window', () => {
+    // 250 bars, a 60-day halt, then 150 more: none of the 150 has 200 bars of its own.
+    const dayMap = foldAboveMa({}, dailyBars(Array.from({ length: 400 }, (_, k) => k + 1), '2020-01-01', 250, 60));
+    strictEqual(Object.keys(dayMap).length, 51, 'only bars 200..250 of the first stretch count');
+  });
+
+  test('computeSeries turns the counts into pctAbove200, null before any stock qualifies', () => {
+    const series = computeSeries([
+      { date: '2026-01-01', advances: 5, declines: 5, unchanged: 0 },
+      { date: '2026-01-02', advances: 5, declines: 5, unchanged: 0, above200: 3, ma200Count: 12 },
+    ]);
+    strictEqual(series[0].pctAbove200, null);
+    strictEqual(series[1].pctAbove200, 25);
   });
 });
 
